@@ -17,8 +17,22 @@ export function validationError(message: string): ApiError {
 	return new ApiError(400, 'VALIDATION_FAILED', message);
 }
 
+export function unauthorizedError(message = 'Authentication required.'): ApiError {
+	return new ApiError(401, 'UNAUTHORIZED', message);
+}
+
+export function forbiddenError(message = 'Access denied.'): ApiError {
+	return new ApiError(403, 'PERMISSION_DENIED', message);
+}
+
+export function industryForbiddenError(message = 'You do not have access to this industry.'): ApiError {
+	return new ApiError(403, 'INDUSTRY_FORBIDDEN', message);
+}
+
 export function notFoundError(message = 'Not found.'): ApiError {
 	return new ApiError(404, 'NOT_FOUND', message);
 }
 
-// M1 起补充：unauthorizedError() / forbiddenError(message) / industryForbiddenError() / conflictError() / rateLimitError()
+export function conflictError(message: string): ApiError {
+	return new ApiError(409, 'CONFLICT', message);
+}

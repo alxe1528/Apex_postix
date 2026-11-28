@@ -14,9 +14,13 @@
 	"triggers": {
 		"crons": ["* * * * *"],
 	},
+	"dev": {
+		// 本地端口 8799：与 WK 工程的 wrangler dev（8787）错开，两个后台可同时运行联调
+		"port": 8799,
+	},
 	"vars": {
 		"APP_ENV": "local",
-		"POSTIX_PUBLIC_URL": "http://127.0.0.1:8787",
+		"POSTIX_PUBLIC_URL": "http://127.0.0.1:8799",
 		"PX_CRON_BATCH_SIZE": "10",
 	},
 	"d1_databases": [

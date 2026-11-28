@@ -45,4 +45,18 @@ export default tseslint.config(
 			sourceType: 'module',
 		},
 	},
+	{
+		files: ['scripts/**/*.mjs'],
+		languageOptions: {
+			ecmaVersion: 'latest',
+			sourceType: 'module',
+			globals: {
+				Buffer: 'readonly',
+				URL: 'readonly',
+				console: 'readonly',
+				fetch: 'readonly',
+				process: 'readonly',
+			},
+		},
+	},
 );

@@ -17,8 +17,8 @@ $env:Path = "D:\dev\endy\KvMoment\Apex\node22;$env:Path"
 ```
 
 ```powershell
-npm run dev               # Worker + SPA，http://127.0.0.1:8787（本地 D1/KV/R2 由 wrangler 模拟）
-npm run dev:admin         # Admin SPA Vite 热更新，http://127.0.0.1:5173（/api、/media 代理到 8787）
+npm run dev               # Worker + SPA，http://127.0.0.1:8799（本地 D1/KV/R2 由 wrangler 模拟；8799 与 WK dev 的 8787 错开，可同时运行）
+npm run dev:admin         # Admin SPA Vite 热更新，http://127.0.0.1:5174（/api、/media 代理到 8799）
 npm run typecheck         # tsc（worker + worker/test）+ vue-tsc（admin）
 npm run lint              # eslint
 npm run test              # vitest（workers 运行时）；定向单个：npx vitest --run apps/worker/test/xxx.spec.ts
@@ -29,7 +29,14 @@ npm run deploy:staging    # 构建 SPA + 部署 staging（先 db:migrate:staging
 npm run deploy:production # 构建 SPA + 部署生产；必须先跑 check 和 db:migrate:production
 ```
 
-只改 Worker 后端时 `npm run dev` 就够；改 Admin `.vue` 时两个终端都启动，访问 5173。
+只改 Worker 后端时 `npm run dev` 就够；改 Admin `.vue` 时两个终端都启动，访问 5174。
+
+跨服务鉴权（WK ↔ postix）本地联调：
+
+```powershell
+node scripts/generate-cross-token-keys.mjs    # 一次性生成密钥对：私钥给 WK，公钥进 postix .dev.vars
+node scripts/sign-dev-cross-token.mjs --key <私钥.pem> --name 张三 --industry <id> --industry-name <名称>   # WK 不可用时签发测试令牌
+```
 
 ## 架构
 

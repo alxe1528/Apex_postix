@@ -6,6 +6,7 @@
 	"dependencies": {
 		"@postix/shared": "*",
 		"hono": "^4.13.8",
+		"jose": "^6.1.0",
 		"zod": "^4.6.5"
 	}
 }
