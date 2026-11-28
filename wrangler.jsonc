@@ -1,0 +1,41 @@
+{
+	"name": "postix",
+	"main": "apps/worker/src/index.ts",
+	"compatibility_date": "2026-09-14",
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/api/*", "/media/*"],
+		"not_found_handling": "single-page-application",
+	},
+	"observability": {
+		"enabled": true,
+	},
+	"triggers": {
+		"crons": ["* * * * *"],
+	},
+	"vars": {
+		"APP_ENV": "local",
+		"POSTIX_PUBLIC_URL": "http://127.0.0.1:8787",
+		"PX_CRON_BATCH_SIZE": "10",
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "postix_local",
+			"database_id": "00000000-0000-0000-0000-000000000000",
+		},
+	],
+	"kv_namespaces": [
+		{
+			"binding": "CACHE",
+			"id": "00000000000000000000000000000000",
+		},
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "postix-media-local",
+		},
+	],
+}

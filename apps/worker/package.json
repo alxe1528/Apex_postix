@@ -1,0 +1,11 @@
+{
+	"name": "@postix/worker",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@postix/shared": "*",
+		"hono": "^4.13.8",
+		"zod": "^4.6.5"
+	}
+}

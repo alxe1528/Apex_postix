@@ -1,0 +1,43 @@
+// staging 环境：部署前需回填真实 database_id / KV id，并创建对应远程资源（见 docs/01-design.md §11.3）
+{
+	"name": "postix",
+	"main": "apps/worker/src/index.ts",
+	"compatibility_date": "2026-09-14",
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/api/*", "/media/*"],
+		"not_found_handling": "single-page-application",
+	},
+	"observability": {
+		"enabled": true,
+	},
+	"triggers": {
+		"crons": ["* * * * *"],
+	},
+	"vars": {
+		"APP_ENV": "staging",
+		"POSTIX_PUBLIC_URL": "https://postix-staging.example.com",
+		"PX_CRON_BATCH_SIZE": "10",
+		// ALLOWED_INDUSTRIES: 分行业部署时限定行业，集中部署省略
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "postix_staging",
+			"database_id": "TODO-回填",
+		},
+	],
+	"kv_namespaces": [
+		{
+			"binding": "CACHE",
+			"id": "TODO-回填",
+		},
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "postix-media-staging",
+		},
+	],
+}

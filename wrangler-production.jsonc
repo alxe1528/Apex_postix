@@ -1,0 +1,44 @@
+// production 环境：部署前需回填真实 database_id / KV id；secrets 用 wrangler secret put 配置
+// （CROSS_TOKEN_PUBLIC_KEY / ENCRYPTION_KEY / 各平台 CLIENT_ID+SECRET），见 docs/01-design.md §11
+{
+	"name": "postix",
+	"main": "apps/worker/src/index.ts",
+	"compatibility_date": "2026-09-14",
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/api/*", "/media/*"],
+		"not_found_handling": "single-page-application",
+	},
+	"observability": {
+		"enabled": true,
+	},
+	"triggers": {
+		"crons": ["* * * * *"],
+	},
+	"vars": {
+		"APP_ENV": "production",
+		"POSTIX_PUBLIC_URL": "https://postix.example.com",
+		"PX_CRON_BATCH_SIZE": "10",
+		// ALLOWED_INDUSTRIES: 分行业部署时限定行业，集中部署省略
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "postix_production",
+			"database_id": "TODO-回填",
+		},
+	],
+	"kv_namespaces": [
+		{
+			"binding": "CACHE",
+			"id": "TODO-回填",
+		},
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "postix-media-production",
+		},
+	],
+}

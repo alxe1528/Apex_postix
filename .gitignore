@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Wrangler
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+
+# Environment
+.env*
+!.env.example
+
+# Build output（SPA 构建到 public/，保留目录占位）
+dist/
+*.tsbuildinfo
+public/*
+!public/.gitkeep
+
+# Logs
+*.log
+*.cpuprofile
+npm-debug.log*
+tmp/
+
+# Editor / tooling
+.claude/

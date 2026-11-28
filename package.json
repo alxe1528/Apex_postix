@@ -1,0 +1,43 @@
+{
+	"name": "postix",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22 <23",
+		"npm": ">=10"
+	},
+	"workspaces": [
+		"apps/*",
+		"packages/*"
+	],
+	"scripts": {
+		"dev": "wrangler dev --config wrangler.jsonc",
+		"dev:admin": "npm run dev -w @postix/admin",
+		"build": "npm run build -w @postix/admin",
+		"lint": "eslint .",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"typecheck": "tsc -p tsconfig.json && tsc -p apps/worker/test/tsconfig.json && npm run typecheck -w @postix/admin",
+		"test": "vitest --run",
+		"check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+		"db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc",
+		"db:migrate:staging": "wrangler d1 migrations apply DB --remote --config wrangler-staging.jsonc",
+		"db:migrate:production": "wrangler d1 migrations apply DB --remote --config wrangler-production.jsonc",
+		"deploy:staging": "npm run build && wrangler deploy --config wrangler-staging.jsonc",
+		"deploy:production": "npm run build && wrangler deploy --config wrangler-production.jsonc"
+	},
+	"devDependencies": {
+		"@cloudflare/vitest-plugin": "^1.0.0",
+		"@cloudflare/workers-types": "^4",
+		"@eslint/js": "^10.0.1",
+		"eslint": "^10.10.0",
+		"eslint-plugin-vue": "^10.0.0",
+		"prettier": "^3.9.6",
+		"typescript": "^5.5.2",
+		"typescript-eslint": "^8.70.0",
+		"vitest": "~4.1.0",
+		"vue-eslint-parser": "^10.2.1",
+		"wrangler": "^4"
+	}
+}
