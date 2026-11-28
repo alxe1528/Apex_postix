@@ -12,9 +12,9 @@
 		"packages/*"
 	],
 	"scripts": {
-		"dev": "wrangler dev --config wrangler.jsonc",
+		"dev": "node scripts/ensure-public-dir.mjs && wrangler dev --config wrangler.jsonc",
 		"dev:admin": "npm run dev -w @postix/admin",
-		"build": "npm run build -w @postix/admin",
+		"build": "npm run build -w @postix/admin && node scripts/ensure-public-dir.mjs",
 		"lint": "eslint .",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",

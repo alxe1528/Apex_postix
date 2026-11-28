@@ -220,13 +220,14 @@ D2~D8 只阻塞 M1/M2 的具体内容，不阻塞骨架。
 
 M0 实际落地与初版方案的差异，全部以本节为准：
 
-| #   | 差异                                                                 | 原因                                                                                                 |
-| --- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 1   | 包管理 npm workspaces，非 pnpm                                       | WK 实际用 npm workspaces（.npmrc legacy-peer-deps），对齐 WK 而非引入新工具链                        |
-| 2   | wrangler 三环境配置在仓库根，`main` 指向 `apps/worker/src/index.ts`  | 对齐 WK 布局（初版方案误放在 apps/worker 内）                                                        |
-| 3   | SPA 构建产物输出到根 `public/`，SPA 部署在根路径（非 /admin 子路径） | postix 无独立站前台，根路径即应用；assets `not_found_handling: single-page-application` 兜底前端路由 |
-| 4   | Element Plus 全量引入，未用 unplugin 按需 resolver                   | 消除按需导入与 vue-tsc 类型解析的耦合，骨架阶段优先稳妥                                              |
-| 5   | errors.ts 用 `ApiErrorStatus` 字面量状态码联合                       | Hono 4 的 `c.json()` 要求 `ContentfulStatusCode` 字面量类型，不接受 `number`                         |
-| 6   | vitest 配置为根级 `vitest.config.mts`                                | 对齐 WK（@cloudflare/vitest-plugin，跑在 workers 运行时）                                            |
-| 7   | 单一根 tsconfig（worker/shared extends），未拆 tsconfig.base.json    | 对齐 WK 实际做法，减少一层间接                                                                       |
-| 8   | 骨架实为「信封助手」单测 3 例（非 HTTP 路由用例）                    | 验证目标同为管道连通（vitest + workers 运行时）；路由级测试随 M1 中间件一起补                        |
+| #   | 差异                                                                 | 原因                                                                                                                                 |
+| --- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | 包管理 npm workspaces，非 pnpm                                       | WK 实际用 npm workspaces（.npmrc legacy-peer-deps），对齐 WK 而非引入新工具链                                                        |
+| 2   | wrangler 三环境配置在仓库根，`main` 指向 `apps/worker/src/index.ts`  | 对齐 WK 布局（初版方案误放在 apps/worker 内）                                                                                        |
+| 3   | SPA 构建产物输出到根 `public/`，SPA 部署在根路径（非 /admin 子路径） | postix 无独立站前台，根路径即应用；assets `not_found_handling: single-page-application` 兜底前端路由                                 |
+| 4   | Element Plus 全量引入，未用 unplugin 按需 resolver                   | 消除按需导入与 vue-tsc 类型解析的耦合，骨架阶段优先稳妥                                                                              |
+| 5   | errors.ts 用 `ApiErrorStatus` 字面量状态码联合                       | Hono 4 的 `c.json()` 要求 `ContentfulStatusCode` 字面量类型，不接受 `number`                                                         |
+| 6   | vitest 配置为根级 `vitest.config.mts`                                | 对齐 WK（@cloudflare/vitest-plugin，跑在 workers 运行时）                                                                            |
+| 7   | 单一根 tsconfig（worker/shared extends），未拆 tsconfig.base.json    | 对齐 WK 实际做法，减少一层间接                                                                                                       |
+| 8   | 骨架实为「信封助手」单测 3 例（非 HTTP 路由用例）                    | 验证目标同为管道连通（vitest + workers 运行时）；路由级测试随 M1 中间件一起补                                                        |
+| 9   | 新增 `scripts/ensure-public-dir.mjs`，dev 前/build 后运行            | vite `emptyOutDir` 会清空 public/ 连带删除 .gitkeep 占位；重建保证 fresh clone 未构建时 wrangler dev/deploy 不因 assets 目录缺失失败 |
