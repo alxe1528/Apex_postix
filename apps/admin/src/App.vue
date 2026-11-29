@@ -5,6 +5,7 @@
 				<span class="app-title">postix · 社媒工作台</span>
 				<nav v-if="session.hasToken" class="app-nav">
 					<RouterLink to="/posts" class="nav-link">帖子队列</RouterLink>
+					<RouterLink to="/media" class="nav-link">媒体库</RouterLink>
 					<RouterLink to="/integrations" class="nav-link">平台账号</RouterLink>
 				</nav>
 			</div>

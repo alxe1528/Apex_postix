@@ -10,7 +10,7 @@
 | M1 鉴权闭环        | WK cross-token 端点 + 权限码种子 + postix 验签/scopes 中间件 + /me + SPA 入口 + 行业切换 | ✅ 完成（2026-11-29） |
 | M2 单平台闭环（X） | provider 框架 + D1 业务表 migration + X 绑定/发布 + cron 调度器 + 重试/重发 + 帖子 CRUD  | ✅ 完成（2026-11-29） |
 | M3 多平台          | LinkedIn、Reddit + 按平台文案 override + 限制提示                                        | ✅ 完成（2026-11-29） |
-| M4 媒体库          | 直传 R2 + 存储治理（用量/引用/批量清理）+ 带图发布                                       | ⬜ 未开始             |
+| M4 媒体库          | 直传 R2 + 存储治理（用量/引用/批量清理）+ 带图发布                                       | ✅ 完成（2026-11-29） |
 | M5 加固            | 日历视图 + 审计查询 + 限流 + 部署文档                                                    | ⬜ 未开始             |
 
 ## 设计决策记录（对应 01-design.md §14.1）
@@ -124,3 +124,36 @@ migration 0002 + 三平台假集成（正确加密入库）后：
 - LinkedIn 消费级 App 无 refresh_token：集成 60 天到期转 expired，手动重新绑定（UI 已有到期预警）
 - 媒体发布（M4）：X v2 媒体上传（chunked）、LinkedIn assets 上传、Reddit kind=url 待实现
 - X 的 OAuth 公共客户端路径（clientSecret 可空）保留但未实测——生产用机密客户端
+
+## M4 完成记录（2026-11-29）
+
+### 交付内容
+
+- **上传（实现口径修正）**：Workers R2 binding 无预签名 URL，实现为两步代理——`POST /media/upload-init`（pending 行 + 配额预检 + 文件类型/大小校验：≤50MB、image|video）→ `PUT /media/:id/upload`（原始字节 → R2 put → ready）。失败保持 pending 由 cron 回收，无需 confirm 步骤（01-design §8.1 已同步修正）
+- **媒体库管理**：列表（分页/usage=unused 筛选/引用状态标记）、`GET /media/stats`（用量聚合 + 可选配额进度）、单删/批量删（≤50 逐项安全检查）、`POST /media/cleanup` 一键清理未引用（先预估后 confirm 执行）
+- **三级删除策略**：被 scheduled/publishing target 引用 → 409 阻断（附引用明细）；被草稿引用 → 放行（前端展示"草稿引用"标记提示）；无引用或仅终态引用 → 放行。删除 = R2 对象立即删除 + 行标 deleted（审计记释放字节数）+ refs 清理
+- **引用追踪**：`px_post_media_refs` 由帖子创建/编辑维护（删旧插新）；删帖清 refs
+- **编辑器媒体选择**：目标卡片内媒体多选（按平台数量上限 multiple-limit；回填）；详情页附件数列
+- **带图发布**：publisher 把 target.media_ids 解析为公网 URL（`MEDIA_PUBLIC_URL` 缺省回落 `POSTIX_PUBLIC_URL`）传入 provider；X 实现 v2 media upload（multipart 简单上传，图片 ≤5MB，media.media_ids 挂推文）；LinkedIn 实现 assets registerUpload → PUT 字节 → posts.content.multimedia（图片 ≤10MB）；Reddit 暂忽略媒体（纯文本，边界记入文档）
+- **媒体公开读取**：`GET /media/:industryId/:mediaId/:filename`（v1 外无鉴权——发布语义要求公网可达；本地 dev 用，生产走 R2 公开域）
+- **cron 孤儿回收**：整点 tick 把 pending 超 24h 的上传标 error（§8.6）
+- migration 0003（px_media.updated_at）；env：`MEDIA_PUBLIC_URL?`、`PX_MEDIA_QUOTA_MB?`
+
+### 端到端验证（本地真实链路）
+
+1. upload-init → PUT 70B PNG → ready ✓；公开读取 HTTP 200（image/png，70 bytes）✓；stats {fileCount:1, totalBytes:70} ✓
+2. 创建带媒体引用的 scheduled 帖 → refs=1 落库 ✓
+3. 删除被引用媒体 → **409 阻断 + 引用明细**（"帖子「M4 retry post…」(待发布)"）✓
+4. 取消帖子（终态）→ 删除放行（freedBytes:70）✓ → R2 对象已删（读取 404）✓
+5. cleanup 预估被引用媒体 → count=0 ✓
+6. 带图发布：媒体 URL 正确组装进发布链路（走到 X uploadMedia 阶段后网络超时 → TIMEOUT → needs_review，本地无出口的预期行为）✓
+
+### 过程修复
+
+- **发现并修复引用策略失效 bug**：路由层 normalizeTargets 丢失 mediaIds（zod 解析后未透传），导致 media_ids 落库为 '[]'、refs 不插、删除策略形同虚设。修复后三级策略全部实测通过。此 bug 再次验证"每级都过真实链路冒烟"的必要性。
+
+### 已知边界（M5 或后续）
+
+- Reddit 媒体发布未实现（kind=image 需 gallery API，后续按需）
+- 媒体列表 usage=unused 筛选为服务端过滤后的内存过滤（页内精确，跨页为近似值——配额场景可接受）
+- 视频发布未实现（X 需 chunked upload，LinkedIn 需 video recipe；当前仅图片）

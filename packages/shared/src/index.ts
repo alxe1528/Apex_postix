@@ -51,11 +51,12 @@ export type PostTargetOptions = {
 	subreddit?: string;
 };
 
-/** 发布目标创建/更新项：contentOverride 为该平台独立文案（缺省用基础文案） */
+/** 发布目标创建/更新项：contentOverride 为该平台独立文案（缺省用基础文案）；mediaIds 为该目标附件 */
 export type PostTargetInput = {
 	integrationId: string;
 	contentOverride?: string;
 	options?: PostTargetOptions;
+	mediaIds?: string[];
 };
 
 /** GET /api/v1/platforms 响应元素 */
@@ -90,24 +91,6 @@ export type AuthorizeResult = { authorizeUrl: string };
 
 export type PostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled';
 export type TargetStatus = 'pending' | 'publishing' | 'published' | 'failed' | 'cancelled';
-
-export type PostTargetData = {
-	id: string;
-	platform: PlatformId;
-	integrationId: string;
-	integrationName: string | null; // 平台账号名（join 展示）
-	status: TargetStatus;
-	attemptCount: number;
-	maxAttempts: number;
-	nextAttemptAt: string | null;
-	lastErrorCode: string | null;
-	lastErrorMessage: string | null;
-	needsReview: boolean;
-	publishedAt: string | null;
-	publishedUrl: string | null;
-	contentOverride: string | null;
-	subreddit: string | null;
-};
 
 export type PostData = {
 	id: string;
@@ -151,4 +134,94 @@ export type PostListQuery = {
 	status?: PostStatus | 'all';
 	page?: number;
 	pageSize?: number;
+};
+
+// ---- 媒体库（见 docs/01-design.md §8）----
+
+export type MediaStatus = 'pending' | 'ready' | 'error' | 'deleted';
+
+export type MediaData = {
+	id: string;
+	industryId: string;
+	filename: string;
+	mimeType: string;
+	sizeBytes: number;
+	status: MediaStatus;
+	/** 公网访问 URL（发布给平台拉取用；本地 dev 走 Worker 路由，生产走 R2 公开域） */
+	url: string;
+	isImage: boolean;
+	createdAt: string;
+};
+
+/** POST /api/v1/media/upload-init 请求：登记 pending 行，返回上传端点 */
+export type MediaUploadInitInput = {
+	filename: string;
+	mimeType: string;
+	sizeBytes: number;
+};
+
+export type MediaUploadInitResult = {
+	mediaId: string;
+	/** PUT 直传端点（Worker 代理转存 R2；免费计划请求体上限内） */
+	uploadUrl: string;
+	maxSizeBytes: number;
+};
+
+/** GET /api/v1/media/stats 响应 */
+export type MediaStatsData = {
+	fileCount: number;
+	totalBytes: number;
+	/** 行业配额（var PX_MEDIA_QUOTA_MB），未配置为 null */
+	quotaBytes: number | null;
+};
+
+/** GET /api/v1/media 列表项（MediaData + 引用状态） */
+export type MediaListItemData = MediaData & {
+	/** 被未终态（pending/publishing）target 引用 */
+	blockedByActivePost: boolean;
+	/** 仅被草稿/终态引用（删除将提示） */
+	referencedByDraftOnly: boolean;
+};
+
+export type MediaListResult = {
+	items: MediaListItemData[];
+	total: number;
+};
+
+/** POST /api/v1/media/batch-delete 响应：逐项结果 */
+export type MediaBatchDeleteResult = {
+	deleted: { id: string; filename: string; freedBytes: number }[];
+	/** 引用阻断明细（含引用帖子信息） */
+	blocked: { id: string; filename: string; reason: string }[];
+};
+
+/** POST /api/v1/media/cleanup：不带 confirm 返回预估，带 confirm 执行 */
+export type MediaCleanupInput = {
+	olderThanDays?: number;
+	confirm?: boolean;
+};
+
+export type MediaCleanupResult = {
+	estimate?: { count: number; totalBytes: number };
+	deleted?: number;
+	freedBytes?: number;
+};
+
+export type PostTargetData = {
+	id: string;
+	platform: PlatformId;
+	integrationId: string;
+	integrationName: string | null; // 平台账号名（join 展示）
+	status: TargetStatus;
+	attemptCount: number;
+	maxAttempts: number;
+	nextAttemptAt: string | null;
+	lastErrorCode: string | null;
+	lastErrorMessage: string | null;
+	needsReview: boolean;
+	publishedAt: string | null;
+	publishedUrl: string | null;
+	contentOverride: string | null;
+	subreddit: string | null;
+	mediaIds: string[];
 };

@@ -36,6 +36,9 @@
 						<span v-else>—</span>
 					</template>
 				</el-table-column>
+				<el-table-column label="附件" width="60">
+					<template #default="{ row }">{{ row.mediaIds.length > 0 ? row.mediaIds.length : '—' }}</template>
+				</el-table-column>
 				<el-table-column label="状态" width="100">
 					<template #default="{ row }">
 						<el-tag :type="targetTag(row.status)" size="small">{{ targetLabel(row.status) }}</el-tag>

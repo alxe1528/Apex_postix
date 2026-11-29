@@ -52,6 +52,20 @@
 								show-word-limit
 								:placeholder="`留空使用基础文案；此平台最长 ${platformLimit(item.platform)} 字符`"
 							/>
+							<div class="media-select-row">
+								<el-select
+									v-model="mediaSelections[item.id]"
+									multiple
+									clearable
+									:loading="mediaLoading"
+									placeholder="选择附件（可选，从媒体库）"
+									class="media-select"
+									:multiple-limit="platformMediaLimit(item.platform)"
+								>
+									<el-option v-for="media in mediaOptions" :key="media.id" :value="media.id" :label="media.filename" />
+								</el-select>
+								<span class="media-count-hint">最多 {{ platformMediaLimit(item.platform) }} 个</span>
+							</div>
 							<el-input
 								v-if="item.platform === 'reddit'"
 								v-model="subreddits[item.id]"
@@ -92,8 +106,9 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { IntegrationData, PlatformInfo, PostTargetInput } from '@postix/shared';
+import type { IntegrationData, MediaListItemData, PlatformInfo, PostTargetInput } from '@postix/shared';
 import { fetchIntegrations, fetchPlatforms } from '../api/integrations';
+import { fetchMediaList } from '../api/media';
 import { createPost, fetchPost, updatePost } from '../api/posts';
 import { ApiRequestError } from '../api/client';
 import { useSessionStore } from '../stores/session';
@@ -112,10 +127,13 @@ const platforms = ref<PlatformInfo[]>([]);
 const submitting = ref(false);
 const targetTableRef = ref();
 
-/** 已选目标（selection 顺序）与逐目标的 override / subreddit 输入 */
+/** 已选目标（selection 顺序）与逐目标的 override / subreddit / 媒体选择输入 */
 const selectedIntegrations = ref<IntegrationData[]>([]);
 const overrides = ref<Record<string, string>>({});
 const subreddits = ref<Record<string, string>>({});
+const mediaSelections = ref<Record<string, string[]>>({});
+const mediaOptions = ref<MediaListItemData[]>([]);
+const mediaLoading = ref(false);
 
 const activeIntegrations = computed(() => integrations.value.filter((item) => item.status === 'active'));
 
@@ -154,6 +172,10 @@ function platformLimit(platform: string): number {
 	return platforms.value.find((item) => item.platform === platform)?.maxChars ?? 280;
 }
 
+function platformMediaLimit(platform: string): number {
+	return platforms.value.find((item) => item.platform === platform)?.maxMedia ?? 4;
+}
+
 function onSelectionChange(rows: IntegrationData[]): void {
 	selectedIntegrations.value = rows;
 }
@@ -171,6 +193,7 @@ function buildTargets(): PostTargetInput[] {
 		integrationId: item.id,
 		contentOverride: overrides.value[item.id]?.trim() || undefined,
 		options: item.platform === 'reddit' ? { subreddit: subreddits.value[item.id]?.trim().replace(/^r\//i, '') || undefined } : undefined,
+		mediaIds: mediaSelections.value[item.id]?.length ? mediaSelections.value[item.id] : undefined,
 	}));
 }
 
@@ -205,10 +228,15 @@ async function onSubmit(): Promise<void> {
 
 onMounted(async () => {
 	try {
-		const [integrationList, platformList] = await Promise.all([fetchIntegrations(), fetchPlatforms()]);
+		const [integrationList, platformList, mediaList] = await Promise.all([
+			fetchIntegrations(),
+			fetchPlatforms(),
+			fetchMediaList({ pageSize: 100 }),
+		]);
 		// 只展示当前行业（或单行业自动解析）的绑定
 		const effectiveIndustry = session.selectedIndustryId ?? (session.industries.length === 1 ? session.industries[0]?.id : null);
 		integrations.value = effectiveIndustry ? integrationList.filter((item) => item.industryId === effectiveIndustry) : integrationList;
+		mediaOptions.value = effectiveIndustry ? mediaList.items.filter((item) => item.industryId === effectiveIndustry) : mediaList.items;
 		platforms.value = platformList;
 
 		// 编辑模式：回填（选择态在 nextTick 后由表格组件恢复）
@@ -227,6 +255,9 @@ onMounted(async () => {
 				}
 				if (target.subreddit) {
 					subreddits.value[target.integrationId] = target.subreddit;
+				}
+				if (target.mediaIds.length > 0) {
+					mediaSelections.value[target.integrationId] = target.mediaIds;
 				}
 			}
 
@@ -271,6 +302,22 @@ onMounted(async () => {
 
 .subreddit-input {
 	max-width: 320px;
+}
+
+.media-select-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.media-select {
+	flex: 1;
+}
+
+.media-count-hint {
+	color: var(--el-text-color-secondary);
+	font-size: 12px;
+	white-space: nowrap;
 }
 
 .time-row {

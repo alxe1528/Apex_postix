@@ -17,6 +17,7 @@ const targetSchema = object({
 			subreddit: optional(string()),
 		}),
 	),
+	mediaIds: optional(array(string())),
 });
 const createSchema = object({
 	content: string(),
@@ -66,12 +67,15 @@ adminPostRoutes.post('/', requirePermission(SOCIAL_PERMISSIONS.post), async (c) 
 	return c.json(ok({ id: postId }, c.get('traceId')), 201);
 });
 
-/** zod 输出（contentOverride 可 null）→ 契约类型（undefined）归一。 */
-function normalizeTargets(targets: Array<{ integrationId: string; contentOverride?: string | null; options?: { subreddit?: string } }>) {
+/** zod 输出（contentOverride 可 null）→ 契约类型（undefined）归一；mediaIds 原样透传。 */
+function normalizeTargets(
+	targets: Array<{ integrationId: string; contentOverride?: string | null; options?: { subreddit?: string }; mediaIds?: string[] }>,
+) {
 	return targets.map((target) => ({
 		integrationId: target.integrationId,
 		contentOverride: target.contentOverride ?? undefined,
 		options: target.options,
+		mediaIds: target.mediaIds,
 	}));
 }
 

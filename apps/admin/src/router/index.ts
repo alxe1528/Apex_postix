@@ -14,6 +14,11 @@ export const router = createRouter({
 			component: () => import('../pages/IntegrationsPage.vue'),
 		},
 		{
+			path: '/media',
+			name: 'media',
+			component: () => import('../pages/MediaPage.vue'),
+		},
+		{
 			path: '/posts',
 			name: 'posts',
 			component: () => import('../pages/PostsPage.vue'),

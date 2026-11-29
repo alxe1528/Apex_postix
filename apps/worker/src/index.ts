@@ -8,12 +8,16 @@ import { adminMeRoutes } from './routes/admin-me';
 import { adminPlatformRoutes } from './routes/admin-platforms';
 import { adminIntegrationRoutes, integrationCallbackRoutes } from './routes/admin-integrations';
 import { adminPostRoutes } from './routes/admin-posts';
+import { adminMediaRoutes, mediaReadRoutes } from './routes/admin-media';
 import { SOCIAL_PERMISSIONS } from '@postix/shared';
 
 const app = new Hono<AppEnv>();
 
 // 公开端点（无鉴权）
 app.get('/api/health', (c) => c.json(ok({ env: c.env.APP_ENV, cronBatchSize: c.env.PX_CRON_BATCH_SIZE ?? '10' })));
+
+// 媒体公开读取（本地 dev；生产走 R2 公开域直出。发布语义要求公网可达）
+app.route('/media', mediaReadRoutes);
 
 // /api/v1：跨服务 JWT 鉴权（docs/01-design.md §3/§4）
 const v1 = new Hono<AppEnv>();
@@ -30,9 +34,10 @@ v1.route('/me', adminMeRoutes);
 v1.route('/platforms', adminPlatformRoutes);
 v1.route('/integrations', adminIntegrationRoutes);
 v1.route('/posts', adminPostRoutes);
+v1.route('/media', adminMediaRoutes);
 app.route('/api/v1', v1);
 
-// M4 挂载点：/media/:industryId/:mediaId/:filename（本地开发媒体读取，生产走 R2 公开域）
+// M5 挂载点：审计查询 / 限流
 
 app.onError((error, c) => {
 	if (error instanceof ApiError) {

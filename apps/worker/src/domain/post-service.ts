@@ -26,6 +26,7 @@ type TargetRow = {
 	published_url: string | null;
 	content_override: string | null;
 	options: string | null;
+	media_ids: string | null;
 };
 
 type PostRow = {
@@ -58,7 +59,20 @@ function toTargetData(row: TargetRow, integrationName: string | null): PostTarge
 		publishedUrl: row.published_url,
 		contentOverride: row.content_override,
 		subreddit: parseSubreddit(row.options),
+		mediaIds: parseMediaIds(row.media_ids),
 	};
+}
+
+function parseMediaIds(mediaIdsJson: string | null): string[] {
+	if (!mediaIdsJson) {
+		return [];
+	}
+	try {
+		const ids = JSON.parse(mediaIdsJson) as unknown;
+		return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+	} catch {
+		return [];
+	}
 }
 
 function parseSubreddit(optionsJson: string | null): string | null {
@@ -81,13 +95,13 @@ export type CreatePostContext = {
 	traceId: string;
 };
 
-/** 目标校验结果：integrationId → 行（含平台），供 INSERT 复用。 */
+/** 目标校验结果：integrationId → 行（含平台/媒体），供 INSERT 复用。 */
 async function validateTargets(
 	env: WorkerEnv,
 	industryId: string,
 	content: string,
 	targets: PostTargetInput[],
-): Promise<Map<string, { platform: string; contentOverride: string | null; options: string | null }>> {
+): Promise<Map<string, { platform: string; contentOverride: string | null; options: string | null; mediaIds: string[] }>> {
 	if (targets.length === 0) {
 		throw validationError('至少选择一个发布目标（平台账号）。');
 	}
@@ -105,7 +119,22 @@ async function validateTargets(
 	}
 	const platformById = new Map(integrationRows.results.map((row) => [row.id, row.platform]));
 
-	const validated = new Map<string, { platform: string; contentOverride: string | null; options: string | null }>();
+	// 媒体归属与数量校验（一次查询所有引用的媒体）
+	const allMediaIds = [...new Set(targets.flatMap((target) => target.mediaIds ?? []))];
+	const readyMediaIds = new Set<string>();
+	if (allMediaIds.length > 0) {
+		const mediaPlaceholders = allMediaIds.map(() => '?').join(', ');
+		const mediaRows = await env.DB.prepare(
+			`SELECT id FROM px_media WHERE id IN (${mediaPlaceholders}) AND industry_id = ? AND status = 'ready' AND deleted_at IS NULL`,
+		)
+			.bind(...allMediaIds, industryId)
+			.all<{ id: string }>();
+		for (const row of mediaRows.results) {
+			readyMediaIds.add(row.id);
+		}
+	}
+
+	const validated = new Map<string, { platform: string; contentOverride: string | null; options: string | null; mediaIds: string[] }>();
 	for (const target of targets) {
 		const platform = platformById.get(target.integrationId);
 		if (!platform) {
@@ -122,6 +151,17 @@ async function validateTargets(
 			);
 		}
 
+		// 媒体：归属校验 + 平台数量上限
+		const mediaIds = (target.mediaIds ?? []).filter((id) => id);
+		if (mediaIds.length > provider.limits.maxMedia) {
+			throw validationError(`${provider.displayName} 单帖最多 ${provider.limits.maxMedia} 个附件。`);
+		}
+		for (const mediaId of mediaIds) {
+			if (!readyMediaIds.has(mediaId)) {
+				throw validationError('附件媒体无效（不属于当前行业、未就绪或已删除）。');
+			}
+		}
+
 		// Reddit 必须指定版块
 		let options: string | null = null;
 		if (platform === 'reddit') {
@@ -132,10 +172,34 @@ async function validateTargets(
 			options = JSON.stringify({ subreddit });
 		}
 
-		validated.set(target.integrationId, { platform, contentOverride, options });
+		validated.set(target.integrationId, { platform, contentOverride, options, mediaIds });
 	}
 
 	return validated;
+}
+
+/** 媒体引用重算：删该 post 全部 refs → 按 target.media_ids 插新（删旧插新原子化由调用方 batch 保证）。 */
+function mediaRefStatements(
+	env: WorkerEnv,
+	postId: string,
+	industryId: string,
+	validatedTargets: Map<string, { mediaIds: string[] }>,
+	targetIdsByIntegration: Map<string, string>,
+): D1PreparedStatement[] {
+	const statements: D1PreparedStatement[] = [env.DB.prepare(`DELETE FROM px_post_media_refs WHERE post_id = ?`).bind(postId)];
+	const now = new Date().toISOString();
+	for (const [integrationId, target] of validatedTargets.entries()) {
+		const targetId = targetIdsByIntegration.get(integrationId);
+		if (!targetId) continue;
+		for (const mediaId of target.mediaIds) {
+			statements.push(
+				env.DB.prepare(
+					`INSERT INTO px_post_media_refs (id, media_id, post_id, target_id, industry_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+				).bind(crypto.randomUUID(), mediaId, postId, targetId, industryId, now),
+			);
+		}
+	}
+	return statements;
 }
 
 export async function createPost(
@@ -159,28 +223,39 @@ export async function createPost(
 	const postId = crypto.randomUUID();
 	const postStatus: PostStatus = input.publishAt ? 'scheduled' : 'draft';
 
-	const statements = [
-		env.DB.prepare(
-			`INSERT INTO px_posts (id, industry_id, created_by, content, publish_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		).bind(postId, ctx.industryId, ctx.userId, content, input.publishAt, postStatus, now, now),
-		...[...validatedTargets.entries()].map(([integrationId, target]) =>
+	// target 行按 integration 生成（记录 targetId 供 media refs 关联）
+	const targetIdsByIntegration = new Map<string, string>();
+	const targetInserts: D1PreparedStatement[] = [];
+	for (const [integrationId, target] of validatedTargets.entries()) {
+		const targetId = crypto.randomUUID();
+		targetIdsByIntegration.set(integrationId, targetId);
+		targetInserts.push(
 			env.DB.prepare(
 				`INSERT INTO px_post_targets (
 					id, post_id, integration_id, industry_id, platform, content_override, options, media_ids, status, max_attempts, next_attempt_at, created_at, updated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'pending', 5, ?, ?, ?)`,
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 5, ?, ?, ?)`,
 			).bind(
-				crypto.randomUUID(),
+				targetId,
 				postId,
 				integrationId,
 				ctx.industryId,
 				target.platform,
 				target.contentOverride,
 				target.options,
+				JSON.stringify(target.mediaIds),
 				input.publishAt,
 				now,
 				now,
 			),
-		),
+		);
+	}
+
+	const statements = [
+		env.DB.prepare(
+			`INSERT INTO px_posts (id, industry_id, created_by, content, publish_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		).bind(postId, ctx.industryId, ctx.userId, content, input.publishAt, postStatus, now, now),
+		...targetInserts,
+		...mediaRefStatements(env, postId, ctx.industryId, validatedTargets, targetIdsByIntegration),
 		insertAuditStatement(env, {
 			industryId: ctx.industryId,
 			userId: ctx.userId,
@@ -292,7 +367,7 @@ async function loadPostTargets(env: WorkerEnv, postId: string): Promise<PostTarg
 	const rows = await env.DB.prepare(
 		`SELECT t.id, t.post_id, t.integration_id, t.platform, t.status, t.attempt_count, t.max_attempts,
 			t.next_attempt_at, t.last_error_code, t.last_error_message, t.needs_review, t.published_at, t.published_url,
-			t.content_override, t.options,
+			t.content_override, t.options, t.media_ids,
 			i.platform_account_name
 		FROM px_post_targets t
 		LEFT JOIN px_integrations i ON i.id = t.integration_id AND i.deleted_at IS NULL
@@ -328,7 +403,7 @@ export async function updatePost(
 	}
 
 	// 目标变更（含 override/options）：仅全部 target 仍 pending 时允许（删旧插新）；先校验后写
-	let validatedTargets: Map<string, { platform: string; contentOverride: string | null; options: string | null }> | null = null;
+	let validatedTargets: Awaited<ReturnType<typeof validateTargets>> | null = null;
 	if (input.targets !== null) {
 		if (!targets.every((target) => target.status === 'pending')) {
 			throw conflictError('存在已发布/发布中的目标，不能变更发布目标。');
@@ -358,29 +433,34 @@ export async function updatePost(
 		);
 	}
 
-	// 目标变更：删旧插新（override/options 一并重建）
+	// 目标变更：删旧插新（override/options/media 一并重建 + media refs 重算）
 	if (validatedTargets) {
+		const targetIdsByIntegration = new Map<string, string>();
 		statements.push(env.DB.prepare(`DELETE FROM px_post_targets WHERE post_id = ? AND status = 'pending'`).bind(ctx.postId));
 		for (const [integrationId, target] of validatedTargets.entries()) {
+			const targetId = crypto.randomUUID();
+			targetIdsByIntegration.set(integrationId, targetId);
 			statements.push(
 				env.DB.prepare(
 					`INSERT INTO px_post_targets (
 						id, post_id, integration_id, industry_id, platform, content_override, options, media_ids, status, max_attempts, next_attempt_at, created_at, updated_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'pending', 5, ?, ?, ?)`,
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 5, ?, ?, ?)`,
 				).bind(
-					crypto.randomUUID(),
+					targetId,
 					ctx.postId,
 					integrationId,
 					ctx.industryId,
 					target.platform,
 					target.contentOverride,
 					target.options,
+					JSON.stringify(target.mediaIds),
 					input.publishAt,
 					now,
 					now,
 				),
 			);
 		}
+		statements.push(...mediaRefStatements(env, ctx.postId, ctx.industryId, validatedTargets, targetIdsByIntegration));
 	}
 
 	statements.push(
@@ -475,6 +555,7 @@ export async function deletePost(env: WorkerEnv, ctx: CreatePostContext & { post
 	const now = new Date().toISOString();
 	await env.DB.batch([
 		env.DB.prepare(`UPDATE px_posts SET deleted_at = ?, updated_at = ? WHERE id = ?`).bind(now, now, ctx.postId),
+		env.DB.prepare(`DELETE FROM px_post_media_refs WHERE post_id = ?`).bind(ctx.postId),
 		env.DB.prepare(`UPDATE px_post_targets SET status = 'cancelled', updated_at = ? WHERE post_id = ? AND status = 'pending'`).bind(
 			now,
 			ctx.postId,

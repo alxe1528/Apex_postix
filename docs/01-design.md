@@ -514,17 +514,18 @@ M4+ 候选：Facebook Page、Instagram（需 Business 账号）、Mastodon、Blu
 
 媒体库不只是"上传+列表"，必须内置**存储治理**能力：R2 免费额度 10GB、付费也按容量计费，媒体无限增长会把 bucket 撑满。因此设计四个治理能力：用量统计、引用追踪、安全删除、批量清理。
 
-### 8.1 上传（前端直传 R2，Worker 不中转大文件）
+### 8.1 上传（Worker 代理直存 R2 —— M4 实现口径）
+
+> 落地修正：Workers 的 R2 binding **不提供预签名 URL**，初版的"预签名直传"不可行。实际实现为两步代理上传（免费计划请求体上限 100MB 内，v1 限制 50MB 足够）：
 
 ```
-SPA → POST /api/v1/media/upload-url { filename, mimeType, sizeBytes }
-    ← { mediaId, uploadUrl }        # R2 预签名 PUT（或 Worker 代理小文件）
-SPA → PUT uploadUrl（直传）
-SPA → POST /api/v1/media/:id/confirm
-    → Worker: R2 HEAD 校验存在与大小 → 落库 status='ready'
+SPA → POST /api/v1/media/upload-init { filename, mimeType, sizeBytes }
+    ← { mediaId, uploadUrl }        # 登记 pending 行（配额预检），返回代理上传端点
+SPA → PUT /api/v1/media/:id/upload  （原始字节 + Bearer；Worker arrayBuffer → R2 put）
+    ← status='ready'（失败保持 pending，cron 24h 后标 error 回收——无需单独 confirm 步骤）
 ```
 
-免费计划限制：Workers 请求体 100MB（代理模式）；预签名直传则绕开 Worker。v1 限制单文件 ≤ 50MB、每帖图片 ≤ 4 张（随平台调整）。行业级配额（可选 var `PX_MEDIA_QUOTA_MB`，缺省不限）：超配额拒绝上传并提示清理。
+v1 限制单文件 ≤ 50MB、仅 image/* 与 video/*、每目标附件数按平台限制（X 4 / LinkedIn 5 / Reddit 20）。行业级配额（可选 var `PX_MEDIA_QUOTA_MB`，缺省不限）：超配额拒绝上传并提示清理。
 
 ### 8.2 存储与公网 URL
 

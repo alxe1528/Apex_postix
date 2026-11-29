@@ -2,6 +2,7 @@ import type { WorkerEnv } from '../env';
 import { aggregatePostStatus } from '../domain/post-service';
 import { loadIntegrationForPublish, saveRefreshedTokens } from '../domain/integration-service';
 import { insertAuditStatement } from '../domain/audit-service';
+import { mediaPublicUrl, reclaimOrphanUploads } from '../domain/media-service';
 import { classifyProviderError } from '../providers/http';
 import { getProvider } from '../providers/registry';
 import { ProviderError } from '../providers/types';
@@ -27,6 +28,7 @@ type DueTargetRow = {
 	platform: string;
 	content_override: string | null;
 	options: string | null;
+	media_ids: string | null;
 };
 
 export async function runPublisherTick(env: WorkerEnv): Promise<void> {
@@ -36,6 +38,7 @@ export async function runPublisherTick(env: WorkerEnv): Promise<void> {
 
 	try {
 		await reclaimStaleClaims(env, now);
+		await reclaimOrphanUploadsIfDue(env, now);
 		const dueTargets = await fetchDueTargets(env, now, batchSize);
 		for (const target of dueTargets) {
 			await processTarget(env, target, tickId, new Date());
@@ -44,6 +47,14 @@ export async function runPublisherTick(env: WorkerEnv): Promise<void> {
 		// cron 无请求上下文：错误只进日志（observability），不能让单个 target 炸掉整个 tick 外的循环
 		console.error(`[postix] publisher tick error (tickId=${tickId}):`, error);
 	}
+}
+
+/** 孤儿媒体回收（docs §8.6）：整点 tick 才做，避免每分钟扫表。 */
+async function reclaimOrphanUploadsIfDue(env: WorkerEnv, now: Date): Promise<void> {
+	if (now.getUTCMinutes() !== 0) {
+		return;
+	}
+	await reclaimOrphanUploads(env, now);
 }
 
 async function reclaimStaleClaims(env: WorkerEnv, now: Date): Promise<void> {
@@ -59,7 +70,7 @@ async function reclaimStaleClaims(env: WorkerEnv, now: Date): Promise<void> {
 
 async function fetchDueTargets(env: WorkerEnv, now: Date, batchSize: number): Promise<DueTargetRow[]> {
 	const result = await env.DB.prepare(
-		`SELECT id, post_id, integration_id, industry_id, platform, content_override, options
+		`SELECT id, post_id, integration_id, industry_id, platform, content_override, options, media_ids
 		FROM px_post_targets
 		WHERE status = 'pending' AND needs_review = 0 AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?
 		ORDER BY next_attempt_at ASC
@@ -115,9 +126,10 @@ async function processTarget(env: WorkerEnv, target: DueTargetRow, tickId: strin
 		return;
 	}
 
-	// 该目标的有效文案：平台 override 优先（M3）；Reddit 版块参数
+	// 该目标的有效文案：平台 override 优先（M3）；Reddit 版块参数；媒体公网 URL（M4）
 	const effectiveContent = target.content_override ?? post.content;
 	const subreddit = parseSubreddit(target.options);
+	const mediaUrls = await resolveMediaUrls(env, target.media_ids);
 
 	const integration = await loadIntegrationForPublish(env, target.integration_id);
 	if (!integration || !integration.tokens.accessToken) {
@@ -145,7 +157,7 @@ async function processTarget(env: WorkerEnv, target: DueTargetRow, tickId: strin
 	// 发布
 	let publishError: unknown;
 	try {
-		const result = await provider.publish({ accessToken, content: effectiveContent, subreddit }, credentials);
+		const result = await provider.publish({ accessToken, content: effectiveContent, subreddit, mediaUrls }, credentials);
 		const finished = new Date().toISOString();
 		await env.DB.batch([
 			env.DB.prepare(
@@ -178,7 +190,10 @@ async function processTarget(env: WorkerEnv, target: DueTargetRow, tickId: strin
 				refreshToken: tokenSet.refreshToken,
 				expiresAt: tokenSet.expiresAt,
 			});
-			const retry = await provider.publish({ accessToken: tokenSet.accessToken, content: effectiveContent, subreddit }, credentials);
+			const retry = await provider.publish(
+				{ accessToken: tokenSet.accessToken, content: effectiveContent, subreddit, mediaUrls },
+				credentials,
+			);
 			const finished = new Date().toISOString();
 			await env.DB.batch([
 				env.DB.prepare(
@@ -326,4 +341,33 @@ function parseSubreddit(optionsJson: string | null): string | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** media_ids → 公网 URL 列表（R2 公开域 / dev 走 /media 路由）。 */
+async function resolveMediaUrls(env: WorkerEnv, mediaIdsJson: string | null): Promise<string[]> {
+	if (!mediaIdsJson) {
+		return [];
+	}
+	let ids: string[];
+	try {
+		const parsed = JSON.parse(mediaIdsJson) as unknown;
+		if (!Array.isArray(parsed)) {
+			return [];
+		}
+		ids = parsed.filter((id): id is string => typeof id === 'string');
+	} catch {
+		return [];
+	}
+	if (ids.length === 0) {
+		return [];
+	}
+
+	const placeholders = ids.map(() => '?').join(', ');
+	const rows = await env.DB.prepare(
+		`SELECT id, industry_id, filename FROM px_media WHERE id IN (${placeholders}) AND status = 'ready' AND deleted_at IS NULL`,
+	)
+		.bind(...ids)
+		.all<{ id: string; industry_id: string; filename: string }>();
+
+	return rows.results.map((row) => mediaPublicUrl(env, row.industry_id, row.id, row.filename));
 }

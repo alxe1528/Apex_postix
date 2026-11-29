@@ -24,10 +24,12 @@ const AUTHORIZE_URL = 'https://www.linkedin.com/oauth/v2/authorization';
 const TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
 const USERINFO_URL = 'https://api.linkedin.com/v2/userinfo';
 const POSTS_URL = 'https://api.linkedin.com/rest/posts';
+const ASSETS_URL = 'https://api.linkedin.com/rest/assets?action=registerUpload';
 // LinkedIn-Version：REST API 版本头（每年两次滚动），升级时改这里
 const LINKEDIN_VERSION = '202506';
 
 const OAUTH_SCOPE = 'openid profile w_member_social';
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // LinkedIn 图片上传上限 10MB
 
 async function requestToken(body: Record<string, string>): Promise<TokenSet> {
 	const response = await fetchWithTimeout(TOKEN_URL, {
@@ -112,8 +114,32 @@ export const linkedinProvider: SocialProvider = {
 		};
 	},
 
-	async publish({ accessToken, content }): Promise<PublishResult> {
+	async publish({ accessToken, content, mediaUrls }, credentials): Promise<PublishResult> {
 		const user = await fetchUserinfo(accessToken);
+		const authorUrn = `urn:li:person:${user.sub}`;
+
+		// 媒体两步上传：registerUpload 拿 asset+uploadUrl → PUT 字节（仅图片）
+		const mediaAssets: { id: string }[] = [];
+		for (const mediaUrl of mediaUrls ?? []) {
+			mediaAssets.push({ id: await uploadImage(accessToken, credentials, authorUrn, mediaUrl) });
+		}
+
+		const body: Record<string, unknown> = {
+			author: authorUrn,
+			commentary: content,
+			visibility: 'PUBLIC',
+			distribution: {
+				feedDistribution: 'MAIN_FEED',
+				targetEntities: [],
+				thirdPartyDistributionEntities: [],
+			},
+			lifecycleState: 'PUBLISHED',
+			isReshareDisabledByAuthor: false,
+		};
+		if (mediaAssets.length > 0) {
+			body.content = { multimedia: mediaAssets };
+		}
+
 		const response = await fetchWithTimeout(POSTS_URL, {
 			method: 'POST',
 			headers: {
@@ -122,18 +148,7 @@ export const linkedinProvider: SocialProvider = {
 				'LinkedIn-Version': LINKEDIN_VERSION,
 				'X-Restli-Protocol-Version': '2.0.0',
 			},
-			body: JSON.stringify({
-				author: `urn:li:person:${user.sub}`,
-				commentary: content,
-				visibility: 'PUBLIC',
-				distribution: {
-					feedDistribution: 'MAIN_FEED',
-					targetEntities: [],
-					thirdPartyDistributionEntities: [],
-				},
-				lifecycleState: 'PUBLISHED',
-				isReshareDisabledByAuthor: false,
-			}),
+			body: JSON.stringify(body),
 		});
 
 		if (!response.ok) {
@@ -153,3 +168,70 @@ export const linkedinProvider: SocialProvider = {
 		};
 	},
 };
+
+/** LinkedIn 图片上传：registerUpload（recipe=feedshare-image）→ PUT 字节 → asset URN。 */
+async function uploadImage(accessToken: string, _credentials: ProviderCredentials, ownerUrn: string, mediaUrl: string): Promise<string> {
+	const registerResponse = await fetchWithTimeout(ASSETS_URL, {
+		method: 'POST',
+		headers: {
+			authorization: `Bearer ${accessToken}`,
+			'content-type': 'application/json',
+			'LinkedIn-Version': LINKEDIN_VERSION,
+			'X-Restli-Protocol-Version': '2.0.0',
+		},
+		body: JSON.stringify({
+			registerUploadRequest: {
+				recipes: ['urn:li:digitalmediaRecipe:feedshare-image'],
+				owner: ownerUrn,
+				serviceRelationships: [
+					{
+						relationshipType: 'OWNER',
+						identifier: 'urn:li:userGeneratedContent',
+					},
+				],
+			},
+		}),
+	});
+
+	const registerPayload = (await registerResponse.json().catch(() => null)) as {
+		value?: {
+			asset?: string;
+			uploadMechanism?: {
+				'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'?: { uploadUrl?: string; headers?: Record<string, string> };
+			};
+		};
+	} | null;
+
+	const uploadUrl = registerPayload?.value?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']?.uploadUrl;
+	const asset = registerPayload?.value?.asset;
+	if (!registerResponse.ok || !uploadUrl || !asset) {
+		throw new ProviderError(`LinkedIn registerUpload failed (${registerResponse.status})`, registerResponse.status);
+	}
+
+	// 拉取媒体字节 → PUT 上传（仅图片 ≤10MB）
+	const mediaResponse = await fetchWithTimeout(mediaUrl, { method: 'GET' });
+	if (!mediaResponse.ok) {
+		throw new ProviderError(`媒体拉取失败（${mediaResponse.status}）：${mediaUrl}`, undefined, 'RETRYABLE');
+	}
+	const mediaBytes = new Uint8Array(await mediaResponse.arrayBuffer());
+	if (mediaBytes.byteLength > MAX_IMAGE_BYTES) {
+		throw new ProviderError(`媒体超出 LinkedIn 上传上限（10MB）：${mediaUrl}`, undefined, 'PERMANENT');
+	}
+	const mediaType = mediaResponse.headers.get('content-type')?.split(';')[0] ?? 'application/octet-stream';
+	if (!mediaType.startsWith('image/')) {
+		throw new ProviderError(`LinkedIn 上传仅支持图片，收到 ${mediaType}`, undefined, 'PERMANENT');
+	}
+
+	const uploadHeaders =
+		registerPayload?.value?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']?.headers ?? {};
+	const putResponse = await fetchWithTimeout(uploadUrl, {
+		method: 'PUT',
+		headers: { ...uploadHeaders, 'content-type': mediaType },
+		body: mediaBytes,
+	});
+	if (!putResponse.ok) {
+		throw new ProviderError(`LinkedIn media PUT failed (${putResponse.status})`, putResponse.status);
+	}
+
+	return asset;
+}

@@ -12,6 +12,10 @@ export type WorkerEnv = {
 	PX_CRON_BATCH_SIZE?: string;
 	/** 分行业部署时限定本部署服务的行业（逗号分隔）；缺省 = 不限定（集中部署） */
 	ALLOWED_INDUSTRIES?: string;
+	/** 媒体公网访问基址（生产=R2 公开自定义域）；缺省回落 POSTIX_PUBLIC_URL（本地 dev 走 Worker /media 路由） */
+	MEDIA_PUBLIC_URL?: string;
+	/** 行业媒体配额（MB）；缺省不限 */
+	PX_MEDIA_QUOTA_MB?: string;
 
 	// secrets
 	/** WK 签发私钥对应的 Ed25519 公钥（PEM 或裸 base64），用于 cross-token 验签（M1） */

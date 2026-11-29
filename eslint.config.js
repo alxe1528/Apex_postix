@@ -16,6 +16,7 @@ export default tseslint.config(
 			parser: vueParser,
 			globals: {
 				Event: 'readonly',
+				File: 'readonly',
 				HTMLDivElement: 'readonly',
 				HTMLInputElement: 'readonly',
 				HTMLElement: 'readonly',

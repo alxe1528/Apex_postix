@@ -20,8 +20,10 @@ const AUTHORIZE_URL = 'https://twitter.com/i/oauth2/authorize';
 const TOKEN_URL = 'https://api.twitter.com/2/oauth2/token';
 const USERS_ME_URL = 'https://api.twitter.com/2/users/me?user.fields=profile_image_url';
 const TWEETS_URL = 'https://api.twitter.com/2/tweets';
+const MEDIA_UPLOAD_URL = 'https://upload.twitter.com/2/media/upload';
 
 const OAUTH_SCOPE = 'tweet.read tweet.write users.read offline.access';
+const MAX_MEDIA_BYTES = 5 * 1024 * 1024; // X v2 简单上传上限 5MB/张
 
 function basicAuthHeader(credentials: ProviderCredentials): string {
 	return `Basic ${btoa(`${encodeURIComponent(credentials.clientId)}:${encodeURIComponent(credentials.clientSecret)}`)}`;
@@ -121,11 +123,22 @@ export const xProvider: SocialProvider = {
 		};
 	},
 
-	async publish({ accessToken, content }): Promise<PublishResult> {
+	async publish({ accessToken, content, mediaUrls }): Promise<PublishResult> {
+		// 媒体先上传 X 取 media_key（v2 简单上传，multipart 单段，仅图片 ≤5MB）
+		const mediaKeys: string[] = [];
+		for (const mediaUrl of mediaUrls ?? []) {
+			mediaKeys.push(await uploadMedia(accessToken, mediaUrl));
+		}
+
+		const body: Record<string, unknown> = { text: content };
+		if (mediaKeys.length > 0) {
+			body.media = { media_ids: mediaKeys };
+		}
+
 		const response = await fetchWithTimeout(TWEETS_URL, {
 			method: 'POST',
 			headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
-			body: JSON.stringify({ text: content }),
+			body: JSON.stringify(body),
 		});
 		const payload = (await response.json().catch(() => null)) as { data?: { id: string } } | null;
 
@@ -139,3 +152,35 @@ export const xProvider: SocialProvider = {
 		};
 	},
 };
+
+/** 拉取媒体字节 → X v2 media upload（multipart 简单上传）→ media_key。 */
+async function uploadMedia(accessToken: string, mediaUrl: string): Promise<string> {
+	const mediaResponse = await fetchWithTimeout(mediaUrl, { method: 'GET' });
+	if (!mediaResponse.ok) {
+		throw new ProviderError(`媒体拉取失败（${mediaResponse.status}）：${mediaUrl}`, undefined, 'RETRYABLE');
+	}
+	const mediaBytes = new Uint8Array(await mediaResponse.arrayBuffer());
+	if (mediaBytes.byteLength > MAX_MEDIA_BYTES) {
+		throw new ProviderError(`媒体超出 X 上传上限（5MB）：${mediaUrl}`, undefined, 'PERMANENT');
+	}
+	const mediaType = mediaResponse.headers.get('content-type')?.split(';')[0] ?? 'application/octet-stream';
+	if (!mediaType.startsWith('image/')) {
+		throw new ProviderError(`X 简单上传仅支持图片，收到 ${mediaType}`, undefined, 'PERMANENT');
+	}
+
+	const form = new FormData();
+	form.set('media_category', 'tweet_image');
+	form.set('media', new Blob([mediaBytes], { type: mediaType }));
+
+	const response = await fetchWithTimeout(MEDIA_UPLOAD_URL, {
+		method: 'POST',
+		headers: { authorization: `Bearer ${accessToken}` },
+		body: form,
+	});
+	const payload = (await response.json().catch(() => null)) as { data?: { id?: string; media_key?: string } } | null;
+
+	if (!response.ok || !payload?.data?.media_key) {
+		throw new ProviderError(`X media upload failed (${response.status}): ${describeError(payload)}`, response.status);
+	}
+	return payload.data.media_key;
+}
