@@ -4,9 +4,9 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "vite --host 127.0.0.1",
-		"build": "vite build",
-		"typecheck": "vue-tsc --noEmit -p tsconfig.json"
+		"postix:dev": "vite --host 127.0.0.1",
+		"postix:build": "vite build",
+		"postix:typecheck": "vue-tsc --noEmit -p tsconfig.json"
 	},
 	"dependencies": {
 		"@postix/shared": "*",

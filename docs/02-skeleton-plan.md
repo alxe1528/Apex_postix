@@ -9,16 +9,18 @@
 
 ## 1. 目标与完成定义（DoD）
 
-| #   | 验证项                                       | 命令/方式                                                     | 结果        |
-| --- | -------------------------------------------- | ------------------------------------------------------------- | ----------- |
-| 1   | 依赖安装成功                                 | `npm install`                                                 | ✅          |
-| 2   | 类型检查通过（worker + worker/test + admin） | `npm run typecheck`                                           | ✅          |
-| 3   | Lint 通过                                    | `npm run lint`                                                | ✅          |
-| 4   | Worker 启动，健康检查返回信封 JSON           | `npm run dev` → `curl http://127.0.0.1:8787/api/health`       | ✅          |
-| 5   | SPA dev server 启动且 /api 代理到 8787       | `npm run dev:admin` → `curl http://127.0.0.1:5173/api/health` | ✅          |
-| 6   | Admin 构建产物落位并由 Worker 托管           | `npm run build` → 访问 8787 返回 SPA 首页                     | ✅          |
-| 7   | vitest 单测可跑（workers 运行时）            | `npm run test`                                                | ✅ 3 passed |
-| 8   | git 仓库初始化，首次 commit 完成             | `git log`                                                     | ✅          |
+| #   | 验证项                                       | 命令/方式                                                            | 结果        |
+| --- | -------------------------------------------- | -------------------------------------------------------------------- | ----------- |
+| 1   | 依赖安装成功                                 | `npm install`                                                        | ✅          |
+| 2   | 类型检查通过（worker + worker/test + admin） | `npm run postix:typecheck`                                           | ✅          |
+| 3   | Lint 通过                                    | `npm run postix:lint`                                                | ✅          |
+| 4   | Worker 启动，健康检查返回信封 JSON           | `npm run postix:dev` → `curl http://127.0.0.1:8787/api/health`       | ✅          |
+| 5   | SPA dev server 启动且 /api 代理到 8787       | `npm run postix:dev:admin` → `curl http://127.0.0.1:5173/api/health` | ✅          |
+| 6   | Admin 构建产物落位并由 Worker 托管           | `npm run postix:build` → 访问 8787 返回 SPA 首页                     | ✅          |
+| 7   | vitest 单测可跑（workers 运行时）            | `npm run postix:test`                                                | ✅ 3 passed |
+| 8   | git 仓库初始化，首次 commit 完成             | `git log`                                                            | ✅          |
+
+> 注：DoD 表中 8787/5173 为 M0 当时端口；M1 起改为 8799/5174（与 WK dev 错开）。脚本名于 2026-11-29 统一加 `postix:` 前缀（见 §8 差异 #10），M0 时原名无前缀。
 
 遵循 APEX 全局约定：开发完成后仅做语法校验（typecheck / lint / build），不跑额外测试（骨架内置 health spec 仅作管道验证）。
 
@@ -51,19 +53,19 @@ apex_workers_postix/
 └── docs/                        # 01 / 02 / 03 三份文档
 ```
 
-**根 package.json scripts（`npm run` 从根执行）**
+**根 package.json scripts（`npm run` 从根执行；全部带 `postix:` 前缀，见 §8 差异 #10）**
 
 ```jsonc
 {
-	"dev": "wrangler dev --config wrangler.jsonc",
-	"dev:admin": "npm run dev -w @postix/admin",
-	"build": "npm run build -w @postix/admin",
-	"typecheck": "tsc -p tsconfig.json && tsc -p apps/worker/test/tsconfig.json && npm run typecheck -w @postix/admin",
-	"lint": "eslint .",
-	"test": "vitest --run",
-	"check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
-	"db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc",
-	"deploy:staging": "npm run build && wrangler deploy --config wrangler-staging.jsonc",
+	"postix:dev": "node scripts/postix-ensure-public-dir.mjs && wrangler dev --config wrangler.jsonc",
+	"postix:dev:admin": "npm run postix:dev -w @postix/admin",
+	"postix:build": "npm run postix:build -w @postix/admin && node scripts/postix-ensure-public-dir.mjs",
+	"postix:typecheck": "tsc -p tsconfig.json && tsc -p apps/worker/test/tsconfig.json && npm run postix:typecheck -w @postix/admin",
+	"postix:lint": "eslint .",
+	"postix:test": "vitest --run",
+	"postix:check": "npm run postix:format:check && npm run postix:lint && npm run postix:typecheck && npm run postix:test && npm run postix:build",
+	"postix:db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc",
+	"postix:deploy:staging": "npm run postix:build && wrangler deploy --config wrangler-staging.jsonc",
 }
 ```
 
@@ -220,14 +222,15 @@ D2~D8 只阻塞 M1/M2 的具体内容，不阻塞骨架。
 
 M0 实际落地与初版方案的差异，全部以本节为准：
 
-| #   | 差异                                                                 | 原因                                                                                                                                 |
-| --- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | 包管理 npm workspaces，非 pnpm                                       | WK 实际用 npm workspaces（.npmrc legacy-peer-deps），对齐 WK 而非引入新工具链                                                        |
-| 2   | wrangler 三环境配置在仓库根，`main` 指向 `apps/worker/src/index.ts`  | 对齐 WK 布局（初版方案误放在 apps/worker 内）                                                                                        |
-| 3   | SPA 构建产物输出到根 `public/`，SPA 部署在根路径（非 /admin 子路径） | postix 无独立站前台，根路径即应用；assets `not_found_handling: single-page-application` 兜底前端路由                                 |
-| 4   | Element Plus 全量引入，未用 unplugin 按需 resolver                   | 消除按需导入与 vue-tsc 类型解析的耦合，骨架阶段优先稳妥                                                                              |
-| 5   | errors.ts 用 `ApiErrorStatus` 字面量状态码联合                       | Hono 4 的 `c.json()` 要求 `ContentfulStatusCode` 字面量类型，不接受 `number`                                                         |
-| 6   | vitest 配置为根级 `vitest.config.mts`                                | 对齐 WK（@cloudflare/vitest-plugin，跑在 workers 运行时）                                                                            |
-| 7   | 单一根 tsconfig（worker/shared extends），未拆 tsconfig.base.json    | 对齐 WK 实际做法，减少一层间接                                                                                                       |
-| 8   | 骨架实为「信封助手」单测 3 例（非 HTTP 路由用例）                    | 验证目标同为管道连通（vitest + workers 运行时）；路由级测试随 M1 中间件一起补                                                        |
-| 9   | 新增 `scripts/ensure-public-dir.mjs`，dev 前/build 后运行            | vite `emptyOutDir` 会清空 public/ 连带删除 .gitkeep 占位；重建保证 fresh clone 未构建时 wrangler dev/deploy 不因 assets 目录缺失失败 |
+| #   | 差异                                                                                           | 原因                                                                                                                                 |
+| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | 包管理 npm workspaces，非 pnpm                                                                 | WK 实际用 npm workspaces（.npmrc legacy-peer-deps），对齐 WK 而非引入新工具链                                                        |
+| 2   | wrangler 三环境配置在仓库根，`main` 指向 `apps/worker/src/index.ts`                            | 对齐 WK 布局（初版方案误放在 apps/worker 内）                                                                                        |
+| 3   | SPA 构建产物输出到根 `public/`，SPA 部署在根路径（非 /admin 子路径）                           | postix 无独立站前台，根路径即应用；assets `not_found_handling: single-page-application` 兜底前端路由                                 |
+| 4   | Element Plus 全量引入，未用 unplugin 按需 resolver                                             | 消除按需导入与 vue-tsc 类型解析的耦合，骨架阶段优先稳妥                                                                              |
+| 5   | errors.ts 用 `ApiErrorStatus` 字面量状态码联合                                                 | Hono 4 的 `c.json()` 要求 `ContentfulStatusCode` 字面量类型，不接受 `number`                                                         |
+| 6   | vitest 配置为根级 `vitest.config.mts`                                                          | 对齐 WK（@cloudflare/vitest-plugin，跑在 workers 运行时）                                                                            |
+| 7   | 单一根 tsconfig（worker/shared extends），未拆 tsconfig.base.json                              | 对齐 WK 实际做法，减少一层间接                                                                                                       |
+| 8   | 骨架实为「信封助手」单测 3 例（非 HTTP 路由用例）                                              | 验证目标同为管道连通（vitest + workers 运行时）；路由级测试随 M1 中间件一起补                                                        |
+| 9   | 新增 `scripts/postix-ensure-public-dir.mjs`（原名 ensure-public-dir.mjs），dev 前/build 后运行 | vite `emptyOutDir` 会清空 public/ 连带删除 .gitkeep 占位；重建保证 fresh clone 未构建时 wrangler dev/deploy 不因 assets 目录缺失失败 |
+| 10  | npm 脚本统一 `postix:` 前缀、scripts/ 文件统一 `postix-` 前缀（2026-11-29）                    | Apex 多工程共用同一 IDEA 窗口，与 WK 等工程的 dev/build/check 同名脚本区分                                                           |

@@ -1,7 +1,7 @@
 // 本地联调工具：WK 不可用时用私钥直接签发跨服务 JWT，验证 postix 侧验签/行业解析闭环。
-// 前置：先用 scripts/generate-cross-token-keys.mjs 生成密钥对，公钥已配入 postix .dev.vars。
+// 前置：先用 scripts/postix-generate-cross-token-keys.mjs 生成密钥对，公钥已配入 postix .dev.vars。
 // 用法：
-//   node scripts/sign-dev-cross-token.mjs --key <私钥PEM文件路径> --name 张三 \
+//   node scripts/postix-sign-dev-cross-token.mjs --key <私钥PEM文件路径> --name 张三 \
 //     [--global] [--industry <id> --ind-name <名称>] [--industry <id2> --ind-name <名称2> ...]
 //   # 输出 JWT 后：curl -H "Authorization: Bearer <JWT>" -H "X-Industry-Id: <id>" http://127.0.0.1:8799/api/v1/me
 import { createPrivateKey, sign } from 'node:crypto';
@@ -31,7 +31,7 @@ for (let i = 0; i < args.length; i++) {
 
 if (!keyPath) {
 	console.error(
-		'用法：node scripts/sign-dev-cross-token.mjs --key <私钥PEM文件> --name <用户名> [--global] [--industry <id> --ind-name <名称>]',
+		'用法：node scripts/postix-sign-dev-cross-token.mjs --key <私钥PEM文件> --name <用户名> [--global] [--industry <id> --ind-name <名称>]',
 	);
 	process.exit(1);
 }

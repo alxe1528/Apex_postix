@@ -8,7 +8,7 @@ const CROSS_TOKEN_KEY_ALG = 'Ed25519';
 
 /**
  * 验证 WK 签发的跨服务 JWT（Ed25519 / EdDSA）。
- * 公钥来自 Workers Secret CROSS_TOKEN_PUBLIC_KEY（SPKI PEM，见 scripts/generate-cross-token-keys.mjs）。
+ * 公钥来自 Workers Secret CROSS_TOKEN_PUBLIC_KEY（SPKI PEM，见 scripts/postix-generate-cross-token-keys.mjs）。
  */
 export async function verifyCrossToken(token: string, publicKeyPem: string): Promise<CrossTokenPayload> {
 	let payload: Record<string, unknown>;

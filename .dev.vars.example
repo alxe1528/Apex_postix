@@ -1,5 +1,5 @@
 # postix 本地 secrets 样例 —— 复制为 .dev.vars 使用（.dev.vars 不进 Git）
-# 密钥对生成：node scripts/generate-cross-token-keys.mjs
+# 密钥对生成：node scripts/postix-generate-cross-token-keys.mjs
 #   私钥 → WK 工程 .dev.vars / Workers Secret 的 CROSS_TOKEN_PRIVATE_KEY
 #   公钥 → 本文件 CROSS_TOKEN_PUBLIC_KEY
 # M1 起必填（/api/v1 验签依赖）：

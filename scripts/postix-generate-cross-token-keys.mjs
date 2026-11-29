@@ -2,7 +2,7 @@
 //   1. 私钥 → WK 工程 Workers Secret / 本地 .dev.vars 的 CROSS_TOKEN_PRIVATE_KEY（仅 WK 持有）
 //   2. 公钥 → postix 工程 Workers Secret / 本地 .dev.vars 的 CROSS_TOKEN_PUBLIC_KEY
 // 轮换时重新生成并双端同步（postix 支持多公钥可后续扩展，M1 为单公钥）。
-// 用法：node scripts/generate-cross-token-keys.mjs
+// 用法：node scripts/postix-generate-cross-token-keys.mjs
 import { generateKeyPairSync } from 'node:crypto';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');

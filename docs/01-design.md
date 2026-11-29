@@ -218,7 +218,7 @@ postix **没有自己的登录页和账号体系**。"登录 postix" = 携带一
 
 ### 3.6 密钥与轮换
 
-- WK 持私钥；postix 每部署只配公钥 `CROSS_TOKEN_PUBLIC_KEY`（Ed25519 SPKI，**PEM 或裸 base64 均可**，验签端自动归一），私钥永不出 WK。密钥对用 postix `scripts/generate-cross-token-keys.mjs` 生成；`.dev.vars` 等单行配置场景建议裸 base64 / `\n` 转义（dotenv 不支持多行值）。
+- WK 持私钥；postix 每部署只配公钥 `CROSS_TOKEN_PUBLIC_KEY`（Ed25519 SPKI，**PEM 或裸 base64 均可**，验签端自动归一），私钥永不出 WK。密钥对用 postix `scripts/postix-generate-cross-token-keys.mjs` 生成；`.dev.vars` 等单行配置场景建议裸 base64 / `\n` 转义（dotenv 不支持多行值）。
 - 轮换：WK 配置 `CROSS_TOKEN_PUBLIC_KEYS`（数组，新旧并存）过渡期双验签，全部换完后删旧。M1 先单公钥，轮换策略写入文档即可。
 
 ---

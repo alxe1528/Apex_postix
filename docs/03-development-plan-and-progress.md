@@ -32,7 +32,7 @@
 - worker：jose（Ed25519 验签）+ `auth/cross-token.ts`（验签 + payload 结构校验，兼容 PEM/裸 base64）+ `auth/industry-scope.ts`（移植 WK `canAccessIndustry`/`resolveIndustryScope` 纯函数 + `assertDeploymentAllowsIndustry` 部署级限制）+ `middleware/auth.ts`（traceId/verifyJwt/resolveIndustry/requirePermission）+ `routes/admin-me.ts`（GET /api/v1/me）
 - shared：`IndustryScope` 增加可选行业名 `n`（WK 签发端查 `plat_industries` 填充，仅展示用）、`MeResponseData`、`SOCIAL_PERMISSIONS` 常量
 - SPA：session store（JWT payload 解码 + 行业选择持久化 + 范围校正）、X-Industry-Id 注入、401 统一弹窗引导回 WK、行业切换器（GLOBAL 可切平台级）、粘贴令牌备用入口（`#token=` fragment 被拦截时）
-- dev 工具：`scripts/generate-cross-token-keys.mjs`（Ed25519 密钥对，私钥给 WK/公钥给 postix）、`scripts/sign-dev-cross-token.mjs`（WK 不可用时本地签发联调令牌）
+- dev 工具：`scripts/postix-generate-cross-token-keys.mjs`（Ed25519 密钥对，私钥给 WK/公钥给 postix）、`scripts/postix-sign-dev-cross-token.mjs`（WK 不可用时本地签发联调令牌）。2026-11-29 起脚本统一加 `postix-` / `postix:` 前缀（多工程同一 IDEA 窗口防混淆）
 - **修复**：`importSPKI` 第二参数误传 issuer 导致 workerd 验签失败（应为 'Ed25519'）；Hono `c.json` 需状态码字面量联合（`ApiErrorStatus`）
 
 ### WK 侧（apex_workers_develop，develop 分支提交）

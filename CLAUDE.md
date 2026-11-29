@@ -17,25 +17,27 @@ $env:Path = "D:\dev\endy\KvMoment\Apex\node22;$env:Path"
 ```
 
 ```powershell
-npm run dev               # Worker + SPA，http://127.0.0.1:8799（本地 D1/KV/R2 由 wrangler 模拟；8799 与 WK dev 的 8787 错开，可同时运行）
-npm run dev:admin         # Admin SPA Vite 热更新，http://127.0.0.1:5174（/api、/media 代理到 8799）
-npm run typecheck         # tsc（worker + worker/test）+ vue-tsc（admin）
-npm run lint              # eslint
-npm run test              # vitest（workers 运行时）；定向单个：npx vitest --run apps/worker/test/xxx.spec.ts
-npm run build             # SPA 构建到 public/，由 Worker Assets 托管
-npm run check             # format:check + lint + typecheck + test + build
-npm run db:migrate:local  # 本地 D1 migration
-npm run deploy:staging    # 构建 SPA + 部署 staging（先 db:migrate:staging）
-npm run deploy:production # 构建 SPA + 部署生产；必须先跑 check 和 db:migrate:production
+npm run postix:dev               # Worker + SPA，http://127.0.0.1:8799（本地 D1/KV/R2 由 wrangler 模拟；8799 与 WK dev 的 8787 错开，可同时运行）
+npm run postix:dev:admin         # Admin SPA Vite 热更新，http://127.0.0.1:5174（/api、/media 代理到 8799）
+npm run postix:typecheck         # tsc（worker + worker/test）+ vue-tsc（admin）
+npm run postix:lint              # eslint
+npm run postix:test              # vitest（workers 运行时）；定向单个：npx vitest --run apps/worker/test/xxx.spec.ts
+npm run postix:build             # SPA 构建到 public/，由 Worker Assets 托管
+npm run postix:check             # format:check + lint + typecheck + test + build
+npm run postix:db:migrate:local  # 本地 D1 migration
+npm run postix:deploy:staging    # 构建 SPA + 部署 staging（先 postix:db:migrate:staging）
+npm run postix:deploy:production # 构建 SPA + 部署生产；必须先跑 postix:check 和 postix:db:migrate:production
 ```
 
-只改 Worker 后端时 `npm run dev` 就够；改 Admin `.vue` 时两个终端都启动，访问 5174。
+只改 Worker 后端时 `npm run postix:dev` 就够；改 Admin `.vue` 时两个终端都启动，访问 5174。
+
+**命名约定**：全部 npm 脚本带 `postix:` 前缀、`scripts/` 下文件带 `postix-` 前缀——Apex 多工程共用一个 IDEA 窗口，避免与 WK 等工程的同名脚本混淆。
 
 跨服务鉴权（WK ↔ postix）本地联调：
 
 ```powershell
-node scripts/generate-cross-token-keys.mjs    # 一次性生成密钥对：私钥给 WK，公钥进 postix .dev.vars
-node scripts/sign-dev-cross-token.mjs --key <私钥.pem> --name 张三 --industry <id> --industry-name <名称>   # WK 不可用时签发测试令牌
+node scripts/postix-generate-cross-token-keys.mjs    # 一次性生成密钥对：私钥给 WK，公钥进 postix .dev.vars
+node scripts/postix-sign-dev-cross-token.mjs --key <私钥.pem> --name 张三 --industry <id> --ind-name <名称>   # WK 不可用时签发测试令牌
 ```
 
 ## 架构
