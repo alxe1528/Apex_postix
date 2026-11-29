@@ -2,9 +2,11 @@ import type { PlatformId } from '@postix/shared';
 import { notFoundError } from '../errors';
 import type { ProviderEnvAccess, SocialProvider } from './types';
 import { xProvider } from './x';
+import { linkedinProvider } from './linkedin';
+import { redditProvider } from './reddit';
 
-/** 平台注册表：新平台在此追加（linkedin / reddit → M3）。 */
-const PROVIDERS: SocialProvider[] = [xProvider];
+/** 平台注册表：新平台在此追加（每个平台一个文件 + 官方文档实现的 OAuth/发布逻辑）。 */
+const PROVIDERS: SocialProvider[] = [xProvider, linkedinProvider, redditProvider];
 
 export function listProviders(): SocialProvider[] {
 	return PROVIDERS;

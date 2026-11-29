@@ -43,9 +43,18 @@ export type ProviderLimits = {
 	maxMedia: number;
 };
 
+/** 发布上下文：contentOverride 优先于基础文案；subreddit 等 by-platform 参数从 options 解出后传入。 */
+export type PublishContext = {
+	accessToken: string;
+	content: string;
+	subreddit?: string;
+	mediaUrls?: string[];
+};
+
 /**
- * 平台接入抽象（M2 文本发布；媒体上传 M4 扩展）。
+ * 平台接入抽象（文本发布；媒体上传 M4 扩展）。
  * 实现一律 fetch 直调平台 API，不引平台 Node SDK（Workers 兼容 + 体积）。
+ * codeChallenge 对不支持 PKCE 的平台（LinkedIn/Reddit）由实现忽略。
  */
 export interface SocialProvider {
 	platform: PlatformId;
@@ -53,18 +62,21 @@ export interface SocialProvider {
 	limits: ProviderLimits;
 	isConfigured(env: ProviderEnvAccess): boolean;
 	credentials(env: ProviderEnvAccess): ProviderCredentials;
-	/** OAuth 授权 URL（含 state/PKCE challenge，由调用方生成）。 */
+	/** OAuth 授权 URL（state 由调用方生成；PKCE 平台带 challenge）。 */
 	buildAuthorizeUrl(ctx: { state: string; codeChallenge: string; redirectUri: string }, credentials: ProviderCredentials): string;
-	/** 授权码换 token（PKCE verifier）。 */
+	/** 授权码换 token。 */
 	exchangeCode(ctx: { code: string; codeVerifier: string; redirectUri: string }, credentials: ProviderCredentials): Promise<TokenSet>;
 	refreshAccessToken(refreshToken: string, credentials: ProviderCredentials): Promise<TokenSet>;
 	fetchAccountInfo(accessToken: string): Promise<AccountInfo>;
-	/** 发布（M2 纯文本；媒体 URL 由 M4 传入）。 */
-	publish(ctx: { accessToken: string; content: string }, credentials: ProviderCredentials): Promise<PublishResult>;
+	publish(ctx: PublishContext, credentials: ProviderCredentials): Promise<PublishResult>;
 }
 
 /** env 访问子集（避免 provider 依赖完整 WorkerEnv） */
 export type ProviderEnvAccess = {
 	X_CLIENT_ID?: string;
 	X_CLIENT_SECRET?: string;
+	LINKEDIN_CLIENT_ID?: string;
+	LINKEDIN_CLIENT_SECRET?: string;
+	REDDIT_CLIENT_ID?: string;
+	REDDIT_CLIENT_SECRET?: string;
 };

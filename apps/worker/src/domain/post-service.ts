@@ -1,4 +1,4 @@
-import type { PostData, PostListItemData, PostStatus, PostTargetData } from '@postix/shared';
+import type { PostData, PostListItemData, PostStatus, PostTargetData, PostTargetInput } from '@postix/shared';
 import { conflictError, notFoundError, validationError } from '../errors';
 import type { WorkerEnv } from '../env';
 import { getProvider } from '../providers/registry';
@@ -24,6 +24,8 @@ type TargetRow = {
 	needs_review: number;
 	published_at: string | null;
 	published_url: string | null;
+	content_override: string | null;
+	options: string | null;
 };
 
 type PostRow = {
@@ -54,7 +56,21 @@ function toTargetData(row: TargetRow, integrationName: string | null): PostTarge
 		needsReview: row.needs_review === 1,
 		publishedAt: row.published_at,
 		publishedUrl: row.published_url,
+		contentOverride: row.content_override,
+		subreddit: parseSubreddit(row.options),
 	};
+}
+
+function parseSubreddit(optionsJson: string | null): string | null {
+	if (!optionsJson) {
+		return null;
+	}
+	try {
+		const options = JSON.parse(optionsJson) as { subreddit?: string };
+		return typeof options.subreddit === 'string' && options.subreddit ? options.subreddit : null;
+	} catch {
+		return null;
+	}
 }
 
 type TargetStatus = PostTargetData['status'];
@@ -65,17 +81,71 @@ export type CreatePostContext = {
 	traceId: string;
 };
 
+/** 目标校验结果：integrationId → 行（含平台），供 INSERT 复用。 */
+async function validateTargets(
+	env: WorkerEnv,
+	industryId: string,
+	content: string,
+	targets: PostTargetInput[],
+): Promise<Map<string, { platform: string; contentOverride: string | null; options: string | null }>> {
+	if (targets.length === 0) {
+		throw validationError('至少选择一个发布目标（平台账号）。');
+	}
+
+	const integrationIds = targets.map((target) => target.integrationId);
+	const placeholders = integrationIds.map(() => '?').join(', ');
+	const integrationRows = await env.DB.prepare(
+		`SELECT id, platform FROM px_integrations WHERE id IN (${placeholders}) AND industry_id = ? AND deleted_at IS NULL`,
+	)
+		.bind(...integrationIds, industryId)
+		.all<{ id: string; platform: string }>();
+
+	if (integrationRows.results.length !== new Set(integrationIds).size) {
+		throw validationError('存在无效的发布目标（不属于当前行业或已解绑）。');
+	}
+	const platformById = new Map(integrationRows.results.map((row) => [row.id, row.platform]));
+
+	const validated = new Map<string, { platform: string; contentOverride: string | null; options: string | null }>();
+	for (const target of targets) {
+		const platform = platformById.get(target.integrationId);
+		if (!platform) {
+			throw validationError('存在无效的发布目标。');
+		}
+
+		const provider = getProvider(platform);
+		const contentOverride = target.contentOverride?.trim() ? target.contentOverride.trim() : null;
+		// 每个目标按"override 优先"的有效文案校验该平台字数限制
+		const effectiveContent = contentOverride ?? content;
+		if (effectiveContent.length > provider.limits.maxChars) {
+			throw validationError(
+				`内容超出 ${provider.displayName} 限制（最长 ${provider.limits.maxChars} 字符，当前 ${effectiveContent.length}）。`,
+			);
+		}
+
+		// Reddit 必须指定版块
+		let options: string | null = null;
+		if (platform === 'reddit') {
+			const subreddit = target.options?.subreddit?.trim().replace(/^r\//i, '');
+			if (!subreddit) {
+				throw validationError('Reddit 发布目标必须指定版块（subreddit）。');
+			}
+			options = JSON.stringify({ subreddit });
+		}
+
+		validated.set(target.integrationId, { platform, contentOverride, options });
+	}
+
+	return validated;
+}
+
 export async function createPost(
 	env: WorkerEnv,
 	ctx: CreatePostContext,
-	input: { content: string; publishAt: string | null; targetIntegrationIds: string[] },
+	input: { content: string; publishAt: string | null; targets: PostTargetInput[] },
 ): Promise<string> {
 	const content = input.content.trim();
 	if (!content) {
 		throw validationError('帖子内容不能为空。');
-	}
-	if (input.targetIntegrationIds.length === 0) {
-		throw validationError('至少选择一个发布目标（平台账号）。');
 	}
 
 	// publishAt：null = 草稿（不入队）；提供则必须为合法 UTC ISO（立即发布由前端传当前时间）
@@ -83,23 +153,7 @@ export async function createPost(
 		throw validationError('发布时间必须为 UTC ISO 格式（YYYY-MM-DDTHH:mm:ss.sssZ）。');
 	}
 
-	// 校验目标集成：属于当前行业、未删除；并取平台用于字数校验
-	const placeholders = input.targetIntegrationIds.map(() => '?').join(', ');
-	const integrationRows = await env.DB.prepare(
-		`SELECT id, platform FROM px_integrations WHERE id IN (${placeholders}) AND industry_id = ? AND deleted_at IS NULL`,
-	)
-		.bind(...input.targetIntegrationIds, ctx.industryId)
-		.all<{ id: string; platform: string }>();
-
-	if (integrationRows.results.length !== new Set(input.targetIntegrationIds).size) {
-		throw validationError('存在无效的发布目标（不属于当前行业或已解绑）。');
-	}
-
-	// 字数按所选平台最严格限制校验
-	const maxChars = Math.min(...integrationRows.results.map((row) => getProvider(row.platform).limits.maxChars));
-	if (content.length > maxChars) {
-		throw validationError(`内容超出平台限制（最长 ${maxChars} 字符，当前 ${content.length}）。`);
-	}
+	const validatedTargets = await validateTargets(env, ctx.industryId, content, input.targets);
 
 	const now = new Date().toISOString();
 	const postId = crypto.randomUUID();
@@ -109,12 +163,23 @@ export async function createPost(
 		env.DB.prepare(
 			`INSERT INTO px_posts (id, industry_id, created_by, content, publish_at, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		).bind(postId, ctx.industryId, ctx.userId, content, input.publishAt, postStatus, now, now),
-		...integrationRows.results.map((integration) =>
+		...[...validatedTargets.entries()].map(([integrationId, target]) =>
 			env.DB.prepare(
 				`INSERT INTO px_post_targets (
-					id, post_id, integration_id, industry_id, platform, media_ids, status, max_attempts, next_attempt_at, created_at, updated_at
-				) VALUES (?, ?, ?, ?, ?, '[]', 'pending', 5, ?, ?, ?)`,
-			).bind(crypto.randomUUID(), postId, integration.id, ctx.industryId, integration.platform, input.publishAt, now, now),
+					id, post_id, integration_id, industry_id, platform, content_override, options, media_ids, status, max_attempts, next_attempt_at, created_at, updated_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'pending', 5, ?, ?, ?)`,
+			).bind(
+				crypto.randomUUID(),
+				postId,
+				integrationId,
+				ctx.industryId,
+				target.platform,
+				target.contentOverride,
+				target.options,
+				input.publishAt,
+				now,
+				now,
+			),
 		),
 		insertAuditStatement(env, {
 			industryId: ctx.industryId,
@@ -122,7 +187,7 @@ export async function createPost(
 			action: 'post.create',
 			entityType: 'post',
 			entityId: postId,
-			afterJson: JSON.stringify({ publishAt: input.publishAt, targets: integrationRows.results.length }),
+			afterJson: JSON.stringify({ publishAt: input.publishAt, targets: validatedTargets.size }),
 			traceId: ctx.traceId,
 		}),
 	];
@@ -227,6 +292,7 @@ async function loadPostTargets(env: WorkerEnv, postId: string): Promise<PostTarg
 	const rows = await env.DB.prepare(
 		`SELECT t.id, t.post_id, t.integration_id, t.platform, t.status, t.attempt_count, t.max_attempts,
 			t.next_attempt_at, t.last_error_code, t.last_error_message, t.needs_review, t.published_at, t.published_url,
+			t.content_override, t.options,
 			i.platform_account_name
 		FROM px_post_targets t
 		LEFT JOIN px_integrations i ON i.id = t.integration_id AND i.deleted_at IS NULL
@@ -243,7 +309,7 @@ async function loadPostTargets(env: WorkerEnv, postId: string): Promise<PostTarg
 export async function updatePost(
 	env: WorkerEnv,
 	ctx: CreatePostContext & { postId: string },
-	input: { content: string; publishAt: string | null; targetIntegrationIds: string[] | null },
+	input: { content: string; publishAt: string | null; targets: PostTargetInput[] | null },
 ): Promise<void> {
 	const post = await loadPostRow(env, ctx.industryId, ctx.postId);
 	const targets = await loadPostTargets(env, ctx.postId);
@@ -259,6 +325,15 @@ export async function updatePost(
 	}
 	if (input.publishAt !== null && !ISO_DATETIME_PATTERN.test(input.publishAt)) {
 		throw validationError('发布时间必须为 UTC ISO 格式。');
+	}
+
+	// 目标变更（含 override/options）：仅全部 target 仍 pending 时允许（删旧插新）；先校验后写
+	let validatedTargets: Map<string, { platform: string; contentOverride: string | null; options: string | null }> | null = null;
+	if (input.targets !== null) {
+		if (!targets.every((target) => target.status === 'pending')) {
+			throw conflictError('存在已发布/发布中的目标，不能变更发布目标。');
+		}
+		validatedTargets = await validateTargets(env, ctx.industryId, content, input.targets);
 	}
 
 	const now = new Date().toISOString();
@@ -283,38 +358,27 @@ export async function updatePost(
 		);
 	}
 
-	// 目标变更：仅在全部 target 仍 pending 时允许（删旧插新）
-	if (input.targetIntegrationIds !== null) {
-		if (input.targetIntegrationIds.length === 0) {
-			throw validationError('至少选择一个发布目标。');
-		}
-		if (!targets.every((target) => target.status === 'pending')) {
-			throw conflictError('存在已发布/发布中的目标，不能变更发布目标。');
-		}
-
-		const placeholders = input.targetIntegrationIds.map(() => '?').join(', ');
-		const integrationRows = await env.DB.prepare(
-			`SELECT id, platform FROM px_integrations WHERE id IN (${placeholders}) AND industry_id = ? AND deleted_at IS NULL`,
-		)
-			.bind(...input.targetIntegrationIds, ctx.industryId)
-			.all<{ id: string; platform: string }>();
-		if (integrationRows.results.length !== new Set(input.targetIntegrationIds).size) {
-			throw validationError('存在无效的发布目标（不属于当前行业或已解绑）。');
-		}
-
-		const maxChars = Math.min(...integrationRows.results.map((row) => getProvider(row.platform).limits.maxChars));
-		if (content.length > maxChars) {
-			throw validationError(`内容超出平台限制（最长 ${maxChars} 字符，当前 ${content.length}）。`);
-		}
-
+	// 目标变更：删旧插新（override/options 一并重建）
+	if (validatedTargets) {
 		statements.push(env.DB.prepare(`DELETE FROM px_post_targets WHERE post_id = ? AND status = 'pending'`).bind(ctx.postId));
-		for (const integration of integrationRows.results) {
+		for (const [integrationId, target] of validatedTargets.entries()) {
 			statements.push(
 				env.DB.prepare(
 					`INSERT INTO px_post_targets (
-						id, post_id, integration_id, industry_id, platform, media_ids, status, max_attempts, next_attempt_at, created_at, updated_at
-					) VALUES (?, ?, ?, ?, ?, '[]', 'pending', 5, ?, ?, ?)`,
-				).bind(crypto.randomUUID(), ctx.postId, integration.id, ctx.industryId, integration.platform, input.publishAt, now, now),
+						id, post_id, integration_id, industry_id, platform, content_override, options, media_ids, status, max_attempts, next_attempt_at, created_at, updated_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'pending', 5, ?, ?, ?)`,
+				).bind(
+					crypto.randomUUID(),
+					ctx.postId,
+					integrationId,
+					ctx.industryId,
+					target.platform,
+					target.contentOverride,
+					target.options,
+					input.publishAt,
+					now,
+					now,
+				),
 			);
 		}
 	}

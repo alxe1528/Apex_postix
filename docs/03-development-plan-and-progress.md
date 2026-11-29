@@ -9,16 +9,16 @@
 | M0 工程骨架        | monorepo + wrangler 三环境 + health 路由 + cron 空实现 + 空 SPA + 验证管道               | ✅ 完成（2026-11-28） |
 | M1 鉴权闭环        | WK cross-token 端点 + 权限码种子 + postix 验签/scopes 中间件 + /me + SPA 入口 + 行业切换 | ✅ 完成（2026-11-29） |
 | M2 单平台闭环（X） | provider 框架 + D1 业务表 migration + X 绑定/发布 + cron 调度器 + 重试/重发 + 帖子 CRUD  | ✅ 完成（2026-11-29） |
-| M3 多平台          | LinkedIn、Reddit + 按平台文案 override + 限制提示                                        | ⬜ 未开始             |
+| M3 多平台          | LinkedIn、Reddit + 按平台文案 override + 限制提示                                        | ✅ 完成（2026-11-29） |
 | M4 媒体库          | 直传 R2 + 存储治理（用量/引用/批量清理）+ 带图发布                                       | ⬜ 未开始             |
 | M5 加固            | 日历视图 + 审计查询 + 限流 + 部署文档                                                    | ⬜ 未开始             |
 
 ## 设计决策记录（对应 01-design.md §14.1）
 
 - [x] D1 前端栈：Vue 3 + Element Plus + Pinia —— 2026-11-28 确认
-- [x] D2 首批平台：X（M2 已落地）；LinkedIn、Reddit 顺延 M3，待排期确认
+- [x] D2 首批平台：X（M2）、LinkedIn + Reddit（M3）—— 2026-11-29 全部落地
 - [x] D3 JWT 有效期 12h + 过期回 WK 重新进入，M1 不做自动续期 —— 2026-11-29 随 M1 落地确认
-- [ ] D4 按平台文案 override 放 M2（建议项；实际顺延至 M3 多平台时再做——单平台下无 override 需求）
+- [x] D4 按平台文案 override —— 2026-11-29 随 M3 落地（targets.contentOverride + options.subreddit，编辑器按平台卡片输入）
 - [x] D5 超时失败不自动重试，人工确认后重发 —— 2026-11-29 随 M2 落地并实测验证（TIMEOUT → failed + needs_review）
 - [ ] D6 项目名 postix 内部使用，开源/商用前再议名（提示项）
 - [x] D7 WK 侧改动（cross-token 端点 + 权限码 + Admin 入口）—— 2026-11-29 完成，提交在 WK develop 分支
@@ -96,3 +96,31 @@ WK dev（8787，admin/123456 登录 SUPER_ADMIN）→ `cross-token` 签发 Ed255
 - 帖子内容中文在 git bash curl 下出现 mojibake（shell 编码问题，非应用 bug；SPA 正常提交无此问题）
 - D4（按平台文案 override）顺延 M3——单平台场景无需求
 - 媒体发布（M4）后 X provider 的 publish 将扩展 media_ids 参数
+
+## M3 完成记录（2026-11-29）
+
+### 交付内容
+
+- **migration 0002**：`px_post_targets.options`（json，Reddit subreddit 等 by-platform 参数）
+- **LinkedIn provider**：OAuth 2.0 授权码（无 PKCE）+ OpenID userinfo + `/rest/posts` 发布（LinkedIn-Version 202506 头、x-restli-id 取帖子 URN）；已知边界——消费级 App 令牌约 60 天且多数无 refresh_token，到期重新绑定
+- **Reddit provider**：OAuth 2.0（Basic 认证 + duration=permanent 换 refresh_token）+ `/api/submit` 自发帖（标题=文案首行≤300 字符，正文=其余行）；**发帖必须指定版块**（创建时按目标校验，缺版块 400）
+- **共享 HTTP 助手**（providers/http.ts）：fetchWithTimeout / classifyProviderError / describeError 三平台复用（x.ts 去重）
+- **按平台独立文案（D4）**：`PostTargetInput.contentOverride`（空=用基础文案）；校验按"每目标有效文案 vs 该平台限制"；`px_post_targets.content_override` 落库；cron 发布取 override 优先
+- **SPA 编辑器**：选中目标后逐目标卡片输入独立文案（各平台字数计数）+ Reddit 版块输入（必填校验）；详情页新增"独立文案/版块"列（override tooltip + r/版块展示）；编辑回填含 override/版块
+- env secrets：`LINKEDIN_CLIENT_ID/SECRET`、`REDDIT_CLIENT_ID/SECRET`
+
+### 端到端验证（本地真实链路）
+
+migration 0002 + 三平台假集成（正确加密入库）后：
+
+1. Reddit 缺版块创建 → 400 `Reddit 发布目标必须指定版块` ✓
+2. 三平台创建（x 无 override / linkedin 带 override / reddit 带版块 test）→ targets 正确落库（override 与 subreddit 逐目标核对）✓
+3. 触发 cron → 三平台三条错误路径：x/reddit 网络超时 → TIMEOUT → failed+needs_review；linkedin token 端点真实可达、假凭证被拒 401 → AUTH → 退避重排 pending（无 refresh token 的设计路径）✓
+4. 聚合状态 scheduled（linkedin 未终态）✓；审计 publish.fail×2 + publish.retry_scheduled×1 ✓
+5. /platforms 三平台 enabled 随凭证配置切换 ✓
+
+### 已知边界（后续处理）
+
+- LinkedIn 消费级 App 无 refresh_token：集成 60 天到期转 expired，手动重新绑定（UI 已有到期预警）
+- 媒体发布（M4）：X v2 媒体上传（chunked）、LinkedIn assets 上传、Reddit kind=url 待实现
+- X 的 OAuth 公共客户端路径（clientSecret 可空）保留但未实测——生产用机密客户端

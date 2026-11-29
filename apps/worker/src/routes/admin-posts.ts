@@ -9,7 +9,15 @@ import { cancelPost, createPost, deletePost, getPost, listPosts, retryPost, upda
 
 /** 帖子管理路由（校验 + 分发；业务与 SQL 在 domain/post-service）。 */
 
-const targetSchema = object({ integrationId: string() });
+const targetSchema = object({
+	integrationId: string(),
+	contentOverride: optional(nullable(string())),
+	options: optional(
+		object({
+			subreddit: optional(string()),
+		}),
+	),
+});
 const createSchema = object({
 	content: string(),
 	publishAt: optional(nullable(string())),
@@ -51,12 +59,21 @@ adminPostRoutes.post('/', requirePermission(SOCIAL_PERMISSIONS.post), async (c) 
 		{
 			content: parsed.data.content,
 			publishAt: parsed.data.publishAt ?? null,
-			targetIntegrationIds: parsed.data.targets.map((target) => target.integrationId),
+			targets: normalizeTargets(parsed.data.targets),
 		},
 	);
 
 	return c.json(ok({ id: postId }, c.get('traceId')), 201);
 });
+
+/** zod 输出（contentOverride 可 null）→ 契约类型（undefined）归一。 */
+function normalizeTargets(targets: Array<{ integrationId: string; contentOverride?: string | null; options?: { subreddit?: string } }>) {
+	return targets.map((target) => ({
+		integrationId: target.integrationId,
+		contentOverride: target.contentOverride ?? undefined,
+		options: target.options,
+	}));
+}
 
 adminPostRoutes.get('/:id', requirePermission(SOCIAL_PERMISSIONS.view), async (c) => {
 	const data = await getPost(c.env, c.get('industryId'), c.req.param('id'));
@@ -82,7 +99,7 @@ adminPostRoutes.put('/:id', requirePermission(SOCIAL_PERMISSIONS.post), async (c
 		{
 			content: parsed.data.content,
 			publishAt: parsed.data.publishAt ?? null,
-			targetIntegrationIds: parsed.data.targets ? parsed.data.targets.map((target) => target.integrationId) : null,
+			targets: parsed.data.targets ? normalizeTargets(parsed.data.targets) : null,
 		},
 	);
 

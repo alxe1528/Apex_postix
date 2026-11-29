@@ -6,7 +6,9 @@
 CROSS_TOKEN_PUBLIC_KEY=-----BEGIN PUBLIC KEY-----
 （粘贴 generate 脚本输出的完整 SPKI PEM，含头尾行）
 -----END PUBLIC KEY-----
-# M2 起启用（平台 token 落库加密）：
+# M2 起启用（平台 token 落库加密 + X 接入）：
 # ENCRYPTION_KEY=<openssl rand -base64 32>
-# M2 起按平台追加：
 # X_CLIENT_ID / X_CLIENT_SECRET
+# M3 起按平台追加：
+# LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET
+# REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET

@@ -50,8 +50,8 @@
 
 			<el-alert
 				class="stage-notice"
-				title="M2 单平台闭环阶段"
-				description="已支持 X（Twitter）账号绑定与定时发布（文本）。多平台（LinkedIn / Reddit）与图片发布将在 M3/M4 落地。"
+				title="M3 多平台阶段"
+				description="已支持 X（Twitter）、LinkedIn、Reddit 账号绑定与定时发布（文本，按平台独立文案，Reddit 需指定版块）。图片发布与媒体库将在 M4 落地。"
 				type="info"
 				show-icon
 				:closable="false"

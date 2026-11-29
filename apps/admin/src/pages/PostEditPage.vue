@@ -4,32 +4,63 @@
 			<template #header>{{ isEdit ? '编辑帖子' : '新建帖子' }}</template>
 
 			<el-form label-position="top" @submit.prevent="onSubmit">
-				<el-form-item label="内容（按所选平台最严格限制计数）">
+				<el-form-item label="基础文案（未设置独立文案的平台使用；按所选平台最严格限制计数）">
 					<el-input v-model="content" type="textarea" :rows="6" :maxlength="maxChars" show-word-limit placeholder="输入帖子内容…" />
 					<div v-if="!maxChars" class="form-hint">先选择发布目标后按平台限制计数。</div>
+					<div v-else class="form-hint">当前最严限制：{{ maxChars }} 字符（{{ maxCharsPlatform }}）。</div>
 				</el-form-item>
 
 				<el-form-item label="发布目标（可多选）">
-					<div class="target-select">
-						<el-table
-							:data="activeIntegrations"
-							:max-height="240"
-							empty-text="当前行业暂无已绑定账号（先到「平台账号」页绑定）"
-							@selection-change="onSelectionChange"
-						>
-							<el-table-column type="selection" width="44" />
-							<el-table-column label="平台" prop="platform" width="90">
-								<template #default="{ row }">{{ platformName(row.platform) }}</template>
-							</el-table-column>
-							<el-table-column label="账号" min-width="180">
-								<template #default="{ row }">{{ row.platformAccountName ?? row.platformAccountId }}</template>
-							</el-table-column>
-							<el-table-column label="令牌到期" width="170">
-								<template #default="{ row }">{{
-									row.tokenExpiresAt ? new Date(row.tokenExpiresAt).toLocaleString() : '长期有效'
-								}}</template>
-							</el-table-column>
-						</el-table>
+					<el-table
+						ref="targetTableRef"
+						:data="activeIntegrations"
+						:max-height="240"
+						empty-text="当前行业暂无已绑定账号（先到「平台账号」页绑定）"
+						@selection-change="onSelectionChange"
+					>
+						<el-table-column type="selection" width="44" />
+						<el-table-column label="平台" prop="platform" width="100">
+							<template #default="{ row }">{{ platformName(row.platform) }}</template>
+						</el-table-column>
+						<el-table-column label="账号" min-width="160">
+							<template #default="{ row }">{{ row.platformAccountName ?? row.platformAccountId }}</template>
+						</el-table-column>
+						<el-table-column label="单帖限制" width="110">
+							<template #default="{ row }">{{ platformLimit(row.platform) }} 字符</template>
+						</el-table-column>
+						<el-table-column label="令牌到期" width="170">
+							<template #default="{ row }">{{ row.tokenExpiresAt ? new Date(row.tokenExpiresAt).toLocaleString() : '长期有效' }}</template>
+						</el-table-column>
+					</el-table>
+				</el-form-item>
+
+				<!-- 按平台独立文案（M3）：每个已选目标一张卡 -->
+				<el-form-item v-if="selectedIntegrations.length" label="按平台独立文案（可选，Reddit 标题取文案第一行）">
+					<div class="override-list">
+						<el-card v-for="item in selectedIntegrations" :key="item.id" shadow="never" class="override-card">
+							<template #header>
+								<div class="override-header">
+									<span>{{ platformName(item.platform) }} · {{ item.platformAccountName ?? item.platformAccountId }}</span>
+									<el-tag v-if="item.platform === 'reddit'" size="small" type="warning">需版块</el-tag>
+								</div>
+							</template>
+							<el-input
+								v-model="overrides[item.id]"
+								type="textarea"
+								:rows="3"
+								:maxlength="platformLimit(item.platform)"
+								show-word-limit
+								:placeholder="`留空使用基础文案；此平台最长 ${platformLimit(item.platform)} 字符`"
+							/>
+							<el-input
+								v-if="item.platform === 'reddit'"
+								v-model="subreddits[item.id]"
+								class="subreddit-input"
+								placeholder="版块名，如：test（不带 r/ 前缀）"
+							>
+								<template #prepend>r/</template>
+							</el-input>
+						</el-card>
 					</div>
 				</el-form-item>
 
@@ -61,7 +92,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import type { IntegrationData, PlatformInfo } from '@postix/shared';
+import type { IntegrationData, PlatformInfo, PostTargetInput } from '@postix/shared';
 import { fetchIntegrations, fetchPlatforms } from '../api/integrations';
 import { createPost, fetchPost, updatePost } from '../api/posts';
 import { ApiRequestError } from '../api/client';
@@ -76,30 +107,55 @@ const postId = computed(() => (isEdit.value ? String(route.params.id) : null));
 
 const content = ref('');
 const publishAtLocal = ref<Date | null>(null);
-const selectedIntegrationIds = ref<string[]>([]);
 const integrations = ref<IntegrationData[]>([]);
 const platforms = ref<PlatformInfo[]>([]);
 const submitting = ref(false);
+const targetTableRef = ref();
+
+/** 已选目标（selection 顺序）与逐目标的 override / subreddit 输入 */
+const selectedIntegrations = ref<IntegrationData[]>([]);
+const overrides = ref<Record<string, string>>({});
+const subreddits = ref<Record<string, string>>({});
 
 const activeIntegrations = computed(() => integrations.value.filter((item) => item.status === 'active'));
 
-/** 所选目标中最严格的字数限制 */
+/** 基础文案按所选平台最严格限制计数（有 override 的平台其实不受此限，提交时服务端按目标分别校验） */
 const maxChars = computed(() => {
-	const selected = activeIntegrations.value.filter((item) => selectedIntegrationIds.value.includes(item.id));
-	if (!selected.length) {
+	if (!selectedIntegrations.value.length) {
 		return undefined;
 	}
-	return Math.min(...selected.map((item) => platforms.value.find((platform) => platform.platform === item.platform)?.maxChars ?? 280));
+	return Math.min(...selectedIntegrations.value.map((item) => platformLimit(item.platform)));
 });
 
-const canSubmit = computed(() => content.value.trim().length > 0 && selectedIntegrationIds.value.length > 0);
+const maxCharsPlatform = computed(() => {
+	if (!selectedIntegrations.value.length) {
+		return '';
+	}
+	const strictest = selectedIntegrations.value.reduce((min, item) =>
+		platformLimit(item.platform) < platformLimit(min.platform) ? item : min,
+	);
+	return platformName(strictest.platform);
+});
+
+const canSubmit = computed(() => {
+	const base = content.value.trim().length > 0 && selectedIntegrations.value.length > 0;
+	if (!base) {
+		return false;
+	}
+	// Reddit 目标必须填版块
+	return selectedIntegrations.value.every((item) => item.platform !== 'reddit' || Boolean(subreddits.value[item.id]?.trim()));
+});
 
 function platformName(platform: string): string {
 	return platforms.value.find((item) => item.platform === platform)?.name ?? platform;
 }
 
+function platformLimit(platform: string): number {
+	return platforms.value.find((item) => item.platform === platform)?.maxChars ?? 280;
+}
+
 function onSelectionChange(rows: IntegrationData[]): void {
-	selectedIntegrationIds.value = rows.map((row) => row.id);
+	selectedIntegrations.value = rows;
 }
 
 function publishNow(): void {
@@ -108,6 +164,14 @@ function publishNow(): void {
 
 function toUtcIso(local: Date | null): string | null {
 	return local ? local.toISOString() : null;
+}
+
+function buildTargets(): PostTargetInput[] {
+	return selectedIntegrations.value.map((item) => ({
+		integrationId: item.id,
+		contentOverride: overrides.value[item.id]?.trim() || undefined,
+		options: item.platform === 'reddit' ? { subreddit: subreddits.value[item.id]?.trim().replace(/^r\//i, '') || undefined } : undefined,
+	}));
 }
 
 async function onSubmit(): Promise<void> {
@@ -120,7 +184,7 @@ async function onSubmit(): Promise<void> {
 		const payload = {
 			content: content.value.trim(),
 			publishAt: toUtcIso(publishAtLocal.value),
-			targets: selectedIntegrationIds.value.map((integrationId) => ({ integrationId })),
+			targets: buildTargets(),
 		};
 
 		if (postId.value) {
@@ -147,12 +211,31 @@ onMounted(async () => {
 		integrations.value = effectiveIndustry ? integrationList.filter((item) => item.industryId === effectiveIndustry) : integrationList;
 		platforms.value = platformList;
 
-		// 编辑模式：回填
+		// 编辑模式：回填（选择态在 nextTick 后由表格组件恢复）
 		if (postId.value) {
 			const post = await fetchPost(postId.value);
 			content.value = post.content;
 			publishAtLocal.value = post.publishAt ? new Date(post.publishAt) : null;
-			selectedIntegrationIds.value = post.targets.filter((target) => target.status === 'pending').map((target) => target.integrationId);
+
+			const pendingTargets = post.targets.filter((target) => target.status === 'pending');
+			selectedIntegrations.value = pendingTargets
+				.map((target) => integrations.value.find((item) => item.id === target.integrationId))
+				.filter((item): item is IntegrationData => Boolean(item));
+			for (const target of pendingTargets) {
+				if (target.contentOverride) {
+					overrides.value[target.integrationId] = target.contentOverride;
+				}
+				if (target.subreddit) {
+					subreddits.value[target.integrationId] = target.subreddit;
+				}
+			}
+
+			// 表格勾选恢复
+			requestAnimationFrame(() => {
+				for (const item of selectedIntegrations.value) {
+					targetTableRef.value?.toggleRowSelection(item, true);
+				}
+			});
 		}
 	} catch (error) {
 		ElMessage.error(error instanceof ApiRequestError ? error.message : '加载失败');
@@ -165,6 +248,29 @@ onMounted(async () => {
 	color: var(--el-text-color-secondary);
 	font-size: 12px;
 	margin-top: 4px;
+}
+
+.override-list {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	width: 100%;
+}
+
+.override-card :deep(.el-card__body) {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.override-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.subreddit-input {
+	max-width: 320px;
 }
 
 .time-row {

@@ -22,8 +22,19 @@
 				<el-table-column label="平台" width="100">
 					<template #default="{ row }">{{ row.platform }}</template>
 				</el-table-column>
-				<el-table-column label="账号" min-width="160">
-					<template #default="{ row }">{{ row.integrationName ?? row.integrationId }}</template>
+				<el-table-column label="账号" min-width="150">
+					<template #default="{ row }">
+						<div>{{ row.integrationName ?? row.integrationId }}</div>
+						<div v-if="row.subreddit" class="subreddit-line">r/{{ row.subreddit }}</div>
+					</template>
+				</el-table-column>
+				<el-table-column label="独立文案" width="90">
+					<template #default="{ row }">
+						<el-tooltip v-if="row.contentOverride" placement="top" :content="row.contentOverride">
+							<el-tag size="small" type="info">已覆盖</el-tag>
+						</el-tooltip>
+						<span v-else>—</span>
+					</template>
 				</el-table-column>
 				<el-table-column label="状态" width="100">
 					<template #default="{ row }">
@@ -216,5 +227,10 @@ onMounted(() => void load());
 	color: var(--el-color-danger);
 	font-size: 12px;
 	cursor: help;
+}
+
+.subreddit-line {
+	color: var(--el-text-color-secondary);
+	font-size: 12px;
 }
 </style>

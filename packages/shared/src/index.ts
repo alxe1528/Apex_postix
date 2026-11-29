@@ -43,7 +43,20 @@ export type MeResponseData = {
 
 // ---- 平台与集成（见 docs/01-design.md §7）----
 
-export type PlatformId = 'x';
+export type PlatformId = 'x' | 'linkedin' | 'reddit';
+
+/** 发布目标的按平台参数（M3：Reddit 版块；后续平台特殊参数也在此扩展） */
+export type PostTargetOptions = {
+	/** Reddit：目标版块（r/xxx，不带 r/ 前缀） */
+	subreddit?: string;
+};
+
+/** 发布目标创建/更新项：contentOverride 为该平台独立文案（缺省用基础文案） */
+export type PostTargetInput = {
+	integrationId: string;
+	contentOverride?: string;
+	options?: PostTargetOptions;
+};
 
 /** GET /api/v1/platforms 响应元素 */
 export type PlatformInfo = {
@@ -92,6 +105,8 @@ export type PostTargetData = {
 	needsReview: boolean;
 	publishedAt: string | null;
 	publishedUrl: string | null;
+	contentOverride: string | null;
+	subreddit: string | null;
 };
 
 export type PostData = {
@@ -120,15 +135,15 @@ export type PostListItemData = {
 /** POST /api/v1/posts 请求 */
 export type PostCreateInput = {
 	content: string;
-	publishAt?: string | null; // UTC ISO；缺省 = 立即发布（保存即入队）
-	targets: { integrationId: string }[];
+	publishAt?: string | null; // UTC ISO；缺省 = 草稿（不入队）
+	targets: PostTargetInput[];
 };
 
 /** PUT /api/v1/posts/:id 请求（仅 draft，或 scheduled 且全部 target 仍 pending） */
 export type PostUpdateInput = {
 	content: string;
 	publishAt?: string | null;
-	targets?: { integrationId: string }[];
+	targets?: PostTargetInput[];
 };
 
 /** GET /api/v1/posts 查询参数 */

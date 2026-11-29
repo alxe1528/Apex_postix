@@ -2,7 +2,7 @@ import type { WorkerEnv } from '../env';
 import { aggregatePostStatus } from '../domain/post-service';
 import { loadIntegrationForPublish, saveRefreshedTokens } from '../domain/integration-service';
 import { insertAuditStatement } from '../domain/audit-service';
-import { classifyProviderError } from '../providers/x';
+import { classifyProviderError } from '../providers/http';
 import { getProvider } from '../providers/registry';
 import { ProviderError } from '../providers/types';
 
@@ -25,6 +25,8 @@ type DueTargetRow = {
 	integration_id: string;
 	industry_id: string;
 	platform: string;
+	content_override: string | null;
+	options: string | null;
 };
 
 export async function runPublisherTick(env: WorkerEnv): Promise<void> {
@@ -57,7 +59,7 @@ async function reclaimStaleClaims(env: WorkerEnv, now: Date): Promise<void> {
 
 async function fetchDueTargets(env: WorkerEnv, now: Date, batchSize: number): Promise<DueTargetRow[]> {
 	const result = await env.DB.prepare(
-		`SELECT id, post_id, integration_id, industry_id, platform
+		`SELECT id, post_id, integration_id, industry_id, platform, content_override, options
 		FROM px_post_targets
 		WHERE status = 'pending' AND needs_review = 0 AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?
 		ORDER BY next_attempt_at ASC
@@ -113,6 +115,10 @@ async function processTarget(env: WorkerEnv, target: DueTargetRow, tickId: strin
 		return;
 	}
 
+	// 该目标的有效文案：平台 override 优先（M3）；Reddit 版块参数
+	const effectiveContent = target.content_override ?? post.content;
+	const subreddit = parseSubreddit(target.options);
+
 	const integration = await loadIntegrationForPublish(env, target.integration_id);
 	if (!integration || !integration.tokens.accessToken) {
 		await finishTarget(env, target, { code: 'AUTH', message: '平台账号绑定不存在或令牌不可解，请重新绑定。' }, now, tickId);
@@ -139,7 +145,7 @@ async function processTarget(env: WorkerEnv, target: DueTargetRow, tickId: strin
 	// 发布
 	let publishError: unknown;
 	try {
-		const result = await provider.publish({ accessToken, content: post.content }, credentials);
+		const result = await provider.publish({ accessToken, content: effectiveContent, subreddit }, credentials);
 		const finished = new Date().toISOString();
 		await env.DB.batch([
 			env.DB.prepare(
@@ -172,7 +178,7 @@ async function processTarget(env: WorkerEnv, target: DueTargetRow, tickId: strin
 				refreshToken: tokenSet.refreshToken,
 				expiresAt: tokenSet.expiresAt,
 			});
-			const retry = await provider.publish({ accessToken: tokenSet.accessToken, content: post.content }, credentials);
+			const retry = await provider.publish({ accessToken: tokenSet.accessToken, content: effectiveContent, subreddit }, credentials);
 			const finished = new Date().toISOString();
 			await env.DB.batch([
 				env.DB.prepare(
@@ -308,4 +314,16 @@ function errorMessage(error: unknown): string {
 		return error.message;
 	}
 	return error instanceof Error ? error.message : String(error);
+}
+
+function parseSubreddit(optionsJson: string | null): string | undefined {
+	if (!optionsJson) {
+		return undefined;
+	}
+	try {
+		const options = JSON.parse(optionsJson) as { subreddit?: string };
+		return typeof options.subreddit === 'string' && options.subreddit ? options.subreddit : undefined;
+	} catch {
+		return undefined;
+	}
 }

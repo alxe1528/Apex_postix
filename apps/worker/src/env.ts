@@ -21,4 +21,10 @@ export type WorkerEnv = {
 	/** X 平台 OAuth 凭证（X 开发者后台 App）（M2） */
 	X_CLIENT_ID?: string;
 	X_CLIENT_SECRET?: string;
+	/** LinkedIn 平台 OAuth 凭证（LinkedIn 开发者后台 App）（M3） */
+	LINKEDIN_CLIENT_ID?: string;
+	LINKEDIN_CLIENT_SECRET?: string;
+	/** Reddit 平台 OAuth 凭证（Reddit 开发者后台 App，类型 installed/web app）（M3） */
+	REDDIT_CLIENT_ID?: string;
+	REDDIT_CLIENT_SECRET?: string;
 };
