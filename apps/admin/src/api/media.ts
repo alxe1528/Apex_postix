@@ -27,7 +27,7 @@ export function fetchMediaList(
 	if (query.uploadedBefore) {
 		params.set('uploadedBefore', query.uploadedBefore);
 	}
-	return apiFetch<MediaListResult>(`/api/v1/media/?${params.toString()}`);
+	return apiFetch<MediaListResult>(`/api/v1/media?${params.toString()}`);
 }
 
 export function deleteMedia(id: string): Promise<{ freedBytes: number }> {

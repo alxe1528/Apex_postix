@@ -4,11 +4,13 @@ import { fail, ok } from './http';
 import { ApiError } from './errors';
 import { runPublisherTick } from './cron/publisher';
 import { resolveIndustryMiddleware, requirePermission, traceIdMiddleware, verifyJwtMiddleware } from './middleware/auth';
+import { writeRateLimitMiddleware } from './middleware/rate-limit';
 import { adminMeRoutes } from './routes/admin-me';
 import { adminPlatformRoutes } from './routes/admin-platforms';
 import { adminIntegrationRoutes, integrationCallbackRoutes } from './routes/admin-integrations';
 import { adminPostRoutes } from './routes/admin-posts';
 import { adminMediaRoutes, mediaReadRoutes } from './routes/admin-media';
+import { adminAuditRoutes } from './routes/admin-audit';
 import { SOCIAL_PERMISSIONS } from '@postix/shared';
 
 const app = new Hono<AppEnv>();
@@ -29,12 +31,14 @@ v1.route('/integrations/callback', integrationCallbackRoutes);
 v1.use('*', verifyJwtMiddleware());
 v1.use('*', resolveIndustryMiddleware());
 v1.use('*', requirePermission(SOCIAL_PERMISSIONS.view)); // v1 全部管理路由至少需要 social:view；业务路由再按需叠加更细权限
+v1.use('*', writeRateLimitMiddleware()); // 写操作统一限流（30/min，KV 计数；GET 放行）
 
 v1.route('/me', adminMeRoutes);
 v1.route('/platforms', adminPlatformRoutes);
 v1.route('/integrations', adminIntegrationRoutes);
 v1.route('/posts', adminPostRoutes);
 v1.route('/media', adminMediaRoutes);
+v1.route('/audit', adminAuditRoutes);
 app.route('/api/v1', v1);
 
 // M5 挂载点：审计查询 / 限流

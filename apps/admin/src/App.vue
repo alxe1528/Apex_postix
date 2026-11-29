@@ -7,6 +7,7 @@
 					<RouterLink to="/posts" class="nav-link">帖子队列</RouterLink>
 					<RouterLink to="/media" class="nav-link">媒体库</RouterLink>
 					<RouterLink to="/integrations" class="nav-link">平台账号</RouterLink>
+					<RouterLink to="/audit" class="nav-link">审计</RouterLink>
 				</nav>
 			</div>
 			<div class="app-header-right">

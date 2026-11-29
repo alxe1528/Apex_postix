@@ -4,6 +4,7 @@ import type { AppEnv } from '../context';
 import { ok } from '../http';
 import { validationError } from '../errors';
 import { requirePermission } from '../middleware/auth';
+import { postCreateRateLimitMiddleware } from '../middleware/rate-limit';
 import { SOCIAL_PERMISSIONS } from '@postix/shared';
 import { cancelPost, createPost, deletePost, getPost, listPosts, retryPost, updatePost } from '../domain/post-service';
 
@@ -41,7 +42,7 @@ adminPostRoutes.get('/', requirePermission(SOCIAL_PERMISSIONS.view), async (c) =
 	return c.json(ok(data, c.get('traceId')));
 });
 
-adminPostRoutes.post('/', requirePermission(SOCIAL_PERMISSIONS.post), async (c) => {
+adminPostRoutes.post('/', requirePermission(SOCIAL_PERMISSIONS.post), postCreateRateLimitMiddleware(), async (c) => {
 	const body = await c.req.json().catch(() => null);
 	const parsed = safeParse(createSchema, body);
 	if (!parsed.success) {

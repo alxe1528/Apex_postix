@@ -64,5 +64,6 @@ npm workspaces monorepo + 单 Worker 入口 `apps/worker/src/index.ts`（Hono �
 - **docs/01-design.md** — 总体设计与待确认决策（§14.1）
 - **docs/02-skeleton-plan.md** — M0 骨架规格（含落地差异记录）
 - **docs/03-development-plan-and-progress.md** — 开发进度事实来源，每次开发完成后更新
+- **docs/04-deployment.md** — 部署指南（资源创建/Secrets/WK 对接/平台回调/验证清单）
 
 进度以文档为准，不以聊天记录为准。

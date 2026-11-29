@@ -36,3 +36,7 @@ export function notFoundError(message = 'Not found.'): ApiError {
 export function conflictError(message: string): ApiError {
 	return new ApiError(409, 'CONFLICT', message);
 }
+
+export function rateLimitError(message: string): ApiError {
+	return new ApiError(429, 'RATE_LIMITED', message);
+}

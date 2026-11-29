@@ -136,6 +136,27 @@ export type PostListQuery = {
 	pageSize?: number;
 };
 
+// ---- 审计（M5）----
+
+/** GET /api/v1/audit 列表项 */
+export type AuditLogItemData = {
+	id: string;
+	industryId: string | null;
+	userId: string | null;
+	action: string;
+	entityType: string;
+	entityId: string;
+	afterJson: string | null;
+	traceId: string | null;
+	createdAt: string;
+};
+
+export type AuditListResultData = {
+	items: AuditLogItemData[];
+	total: number;
+	actions: string[];
+};
+
 // ---- 媒体库（见 docs/01-design.md §8）----
 
 export type MediaStatus = 'pending' | 'ready' | 'error' | 'deleted';

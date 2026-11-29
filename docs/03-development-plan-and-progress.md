@@ -11,7 +11,7 @@
 | M2 单平台闭环（X） | provider 框架 + D1 业务表 migration + X 绑定/发布 + cron 调度器 + 重试/重发 + 帖子 CRUD  | ✅ 完成（2026-11-29） |
 | M3 多平台          | LinkedIn、Reddit + 按平台文案 override + 限制提示                                        | ✅ 完成（2026-11-29） |
 | M4 媒体库          | 直传 R2 + 存储治理（用量/引用/批量清理）+ 带图发布                                       | ✅ 完成（2026-11-29） |
-| M5 加固            | 日历视图 + 审计查询 + 限流 + 部署文档                                                    | ⬜ 未开始             |
+| M5 加固            | 日历视图 + 审计查询 + 限流 + 部署文档                                                    | ✅ 完成（2026-11-29） |
 
 ## 设计决策记录（对应 01-design.md §14.1）
 
@@ -157,3 +157,35 @@ migration 0002 + 三平台假集成（正确加密入库）后：
 - Reddit 媒体发布未实现（kind=image 需 gallery API，后续按需）
 - 媒体列表 usage=unused 筛选为服务端过滤后的内存过滤（页内精确，跨页为近似值——配额场景可接受）
 - 视频发布未实现（X 需 chunked upload，LinkedIn 需 video recipe；当前仅图片）
+
+## M5 完成记录（2026-11-29）—— 全里程碑收官
+
+### 交付内容
+
+- **审计查询**：`GET /api/v1/audit`（action 筛选 + 分页；行业隔离——非 GLOBAL 只看本行业，GLOBAL 平台级看全部）+ SPA 审计页（操作标签着色、afterJson tooltip、traceId 展示、action 下拉筛选）
+- **KV 限流**（§12 M1 口径）：写操作统一 30 次/分钟/用户 + 帖子创建 10 次/分钟/用户（KV 计数固定窗口，非原子允许少量超限——滥用防护够用）；错误码 `RATE_LIMITED` 429
+- **日历视图**：帖子页列表/日历切换——el-calendar 按 publish_at（草稿按 createdAt）本地日期分格，状态色点 + 内容片段，点击进详情；图例
+- **404 页**：路由 `:pathMatch(.*)*` 兜底
+- **部署文档** `docs/04-deployment.md`：资源创建/Secrets/WK 对接四步/平台回调登记表/部署与验证清单/升级流程/分行业部署/常见问题
+- shared：`AuditLogItemData` / `AuditListResultData`
+
+### 端到端验证（本地真实链路）
+
+1. 审计查询：19 条 M0~M4 全轨迹记录返回 ✓；action=post.create 筛选正确 ✓
+2. 限流：连续 11 次创建帖子 → 前 10 次 201、**第 11 次精确 429**（RATE_LIMITED + 中文提示）✓
+3. media 列表接口（无尾斜杠）200 ✓
+
+### 过程修复
+
+- Hono `route()` 挂载下 `get('/')` 不匹配带尾斜杠路径（`/audit/` 404、`/audit` 200）——前端 audit/media 列表调用去掉尾斜杠（此坑记入部署文档常见问题前的排查记录）
+
+## 项目状态总结（2026-11-29）
+
+M0~M5 全部完成。postix 具备生产部署条件（流程见 [04-deployment.md](./04-deployment.md)）：
+
+- 鉴权：WK 跨服务 JWT（Ed25519，12h），多行业 scopes，行业/权限/部署三层隔离
+- 发布：X / LinkedIn / Reddit 三平台，X+LinkedIn 带图，按平台独立文案，D1 队列 + cron 状态机（原子抢占/退避重试/AUTH 刷新/TIMEOUT 转人工）
+- 媒体：两步代理上传 R2、存储治理（用量/引用三级删除/批量清理/孤儿回收）
+- 加固：审计全链路、KV 限流、日历视图、404
+
+**真实平台联调仍需**（代码外人工步骤）：X/LinkedIn/Reddit 开发者后台建 App + 登记 redirect URI + 配置生产 Secrets（见部署文档 §3/§5）。

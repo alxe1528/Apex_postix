@@ -38,5 +38,15 @@ export const router = createRouter({
 			name: 'post-edit',
 			component: () => import('../pages/PostEditPage.vue'),
 		},
+		{
+			path: '/audit',
+			name: 'audit',
+			component: () => import('../pages/AuditPage.vue'),
+		},
+		{
+			path: '/:pathMatch(.*)*',
+			name: 'not-found',
+			component: () => import('../pages/NotFoundPage.vue'),
+		},
 	],
 });
