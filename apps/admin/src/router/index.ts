@@ -8,5 +8,30 @@ export const router = createRouter({
 			name: 'home',
 			component: () => import('../pages/HomePage.vue'),
 		},
+		{
+			path: '/integrations',
+			name: 'integrations',
+			component: () => import('../pages/IntegrationsPage.vue'),
+		},
+		{
+			path: '/posts',
+			name: 'posts',
+			component: () => import('../pages/PostsPage.vue'),
+		},
+		{
+			path: '/posts/new',
+			name: 'post-new',
+			component: () => import('../pages/PostEditPage.vue'),
+		},
+		{
+			path: '/posts/:id',
+			name: 'post-detail',
+			component: () => import('../pages/PostDetailPage.vue'),
+		},
+		{
+			path: '/posts/:id/edit',
+			name: 'post-edit',
+			component: () => import('../pages/PostEditPage.vue'),
+		},
 	],
 });

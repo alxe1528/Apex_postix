@@ -24,9 +24,7 @@
 				<template #header>当前身份（GET /api/v1/me）</template>
 				<el-descriptions :column="2" border>
 					<el-descriptions-item label="用户">{{ me.user.name }}（{{ me.user.id }}）</el-descriptions-item>
-					<el-descriptions-item label="令牌到期">
-						{{ new Date(me.exp * 1000).toLocaleString() }}
-					</el-descriptions-item>
+					<el-descriptions-item label="令牌到期">{{ new Date(me.exp * 1000).toLocaleString() }}</el-descriptions-item>
 					<el-descriptions-item label="数据范围">
 						<el-tag v-if="me.platformLevel" size="small">平台级（GLOBAL）</el-tag>
 						<el-tag v-for="industry in session.industries" :key="industry.id" size="small" class="scope-tag">
@@ -36,15 +34,11 @@
 					<el-descriptions-item label="当前行业">
 						{{ session.selectedIndustryId ?? (session.industries.length === 1 ? session.industries[0]?.name : '平台级/未选择') }}
 					</el-descriptions-item>
-					<el-descriptions-item label="权限" :span="2">
-						<el-tag v-for="perm in me.perms" :key="perm" size="small" type="info" class="scope-tag">{{ perm }}</el-tag>
-					</el-descriptions-item>
 				</el-descriptions>
 			</el-card>
 			<el-card v-else-if="meError" shadow="never">
 				<el-alert :title="`身份接口调用失败：${meError}`" type="error" show-icon :closable="false" />
 			</el-card>
-			<el-skeleton v-else :rows="3" animated />
 
 			<el-card v-if="health" shadow="never">
 				<template #header>Worker 健康检查</template>
@@ -55,9 +49,9 @@
 			</el-card>
 
 			<el-alert
-				class="m1-notice"
-				title="M1 鉴权闭环阶段"
-				description="平台接入与发布队列将在 M2 落地：绑定 X 账号 → 定时发帖 → 失败重试与人工重发。"
+				class="stage-notice"
+				title="M2 单平台闭环阶段"
+				description="已支持 X（Twitter）账号绑定与定时发布（文本）。多平台（LinkedIn / Reddit）与图片发布将在 M3/M4 落地。"
 				type="info"
 				show-icon
 				:closable="false"
@@ -68,6 +62,8 @@
 
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import type { MeResponseData } from '@postix/shared';
 import { useSessionStore } from '../stores/session';
 import { fetchMe } from '../api/me';
@@ -75,6 +71,7 @@ import { fetchHealth } from '../api/health';
 import type { HealthData } from '../api/health';
 
 const session = useSessionStore();
+const route = useRoute();
 const me = ref<MeResponseData | null>(null);
 const meError = ref<string | null>(null);
 const health = ref<HealthData | null>(null);
@@ -100,7 +97,20 @@ function applyPastedToken(): void {
 	pastedToken.value = '';
 }
 
+/** OAuth 回调重定向提示（/api/v1/integrations/callback 成功后 302 回来带的 query）。 */
+function showIntegrationResult(): void {
+	const result = route.query.integration;
+	if (result === 'bound') {
+		const account = typeof route.query.account === 'string' ? route.query.account : '';
+		ElMessage.success(`平台账号绑定成功${account ? `：${account}` : ''}`);
+	} else if (result === 'failed') {
+		const message = typeof route.query.message === 'string' ? route.query.message : '';
+		ElMessage.error(`绑定失败${message ? `：${message}` : ''}`);
+	}
+}
+
 onMounted(async () => {
+	showIntegrationResult();
 	void loadIdentity();
 	try {
 		health.value = await fetchHealth();
@@ -131,7 +141,7 @@ watch(
 	margin-top: 12px;
 }
 
-.m1-notice {
+.stage-notice {
 	margin-top: 4px;
 }
 </style>

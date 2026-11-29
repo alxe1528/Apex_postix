@@ -40,3 +40,100 @@ export type MeResponseData = {
 	platformLevel: boolean; // 是否有 GLOBAL 范围（可做平台级跨行业查询）
 	exp: number;
 };
+
+// ---- 平台与集成（见 docs/01-design.md §7）----
+
+export type PlatformId = 'x';
+
+/** GET /api/v1/platforms 响应元素 */
+export type PlatformInfo = {
+	platform: PlatformId;
+	name: string;
+	enabled: boolean; // 后台是否配置了该平台凭证
+	maxChars: number;
+	maxMedia: number;
+};
+
+export type IntegrationStatus = 'active' | 'expired' | 'revoked' | 'error';
+
+/** GET /api/v1/integrations 响应元素（token 密文永不下发） */
+export type IntegrationData = {
+	id: string;
+	industryId: string;
+	platform: PlatformId;
+	platformAccountId: string;
+	platformAccountName: string | null;
+	platformAccountAvatar: string | null;
+	status: IntegrationStatus;
+	errorMessage: string | null;
+	tokenExpiresAt: string | null;
+	createdAt: string;
+};
+
+/** POST /api/v1/integrations/:platform/authorize 响应 */
+export type AuthorizeResult = { authorizeUrl: string };
+
+// ---- 帖子（见 docs/01-design.md §5.2/§5.3）----
+
+export type PostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'partial' | 'failed' | 'cancelled';
+export type TargetStatus = 'pending' | 'publishing' | 'published' | 'failed' | 'cancelled';
+
+export type PostTargetData = {
+	id: string;
+	platform: PlatformId;
+	integrationId: string;
+	integrationName: string | null; // 平台账号名（join 展示）
+	status: TargetStatus;
+	attemptCount: number;
+	maxAttempts: number;
+	nextAttemptAt: string | null;
+	lastErrorCode: string | null;
+	lastErrorMessage: string | null;
+	needsReview: boolean;
+	publishedAt: string | null;
+	publishedUrl: string | null;
+};
+
+export type PostData = {
+	id: string;
+	industryId: string;
+	content: string;
+	publishAt: string | null;
+	status: PostStatus;
+	createdAt: string;
+	updatedAt: string;
+	targets: PostTargetData[];
+};
+
+export type PostListItemData = {
+	id: string;
+	industryId: string;
+	content: string; // 列表截断展示
+	publishAt: string | null;
+	status: PostStatus;
+	targetCount: number;
+	publishedCount: number;
+	failedCount: number;
+	createdAt: string;
+};
+
+/** POST /api/v1/posts 请求 */
+export type PostCreateInput = {
+	content: string;
+	publishAt?: string | null; // UTC ISO；缺省 = 立即发布（保存即入队）
+	targets: { integrationId: string }[];
+};
+
+/** PUT /api/v1/posts/:id 请求（仅 draft，或 scheduled 且全部 target 仍 pending） */
+export type PostUpdateInput = {
+	content: string;
+	publishAt?: string | null;
+	targets?: { integrationId: string }[];
+};
+
+/** GET /api/v1/posts 查询参数 */
+export type PostListQuery = {
+	status?: PostStatus | 'all';
+	page?: number;
+	pageSize?: number;
+};

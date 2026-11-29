@@ -1,7 +1,13 @@
 <template>
 	<el-container class="app-shell">
 		<el-header class="app-header">
-			<div class="app-title">postix · 社媒工作台</div>
+			<div class="app-header-left">
+				<span class="app-title">postix · 社媒工作台</span>
+				<nav v-if="session.hasToken" class="app-nav">
+					<RouterLink to="/posts" class="nav-link">帖子队列</RouterLink>
+					<RouterLink to="/integrations" class="nav-link">平台账号</RouterLink>
+				</nav>
+			</div>
 			<div class="app-header-right">
 				<el-select
 					v-if="showIndustrySwitcher"
@@ -69,7 +75,29 @@ onBeforeUnmount(() => {
 	border-bottom: 1px solid var(--el-border-color-light);
 }
 
+.app-header-left {
+	display: flex;
+	align-items: center;
+	gap: 24px;
+}
+
 .app-title {
+	font-weight: 600;
+}
+
+.app-nav {
+	display: flex;
+	gap: 16px;
+}
+
+.nav-link {
+	color: var(--el-text-color-primary);
+	text-decoration: none;
+	font-size: 14px;
+}
+
+.nav-link.router-link-active {
+	color: var(--el-color-primary);
 	font-weight: 600;
 }
 

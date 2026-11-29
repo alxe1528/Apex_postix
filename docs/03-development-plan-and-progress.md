@@ -8,7 +8,7 @@
 | ------------------ | ---------------------------------------------------------------------------------------- | --------------------- |
 | M0 工程骨架        | monorepo + wrangler 三环境 + health 路由 + cron 空实现 + 空 SPA + 验证管道               | ✅ 完成（2026-11-28） |
 | M1 鉴权闭环        | WK cross-token 端点 + 权限码种子 + postix 验签/scopes 中间件 + /me + SPA 入口 + 行业切换 | ✅ 完成（2026-11-29） |
-| M2 单平台闭环（X） | provider 框架 + D1 业务表 migration + X 绑定/发布 + cron 调度器 + 重试/重发 + 帖子 CRUD  | ⬜ 未开始             |
+| M2 单平台闭环（X） | provider 框架 + D1 业务表 migration + X 绑定/发布 + cron 调度器 + 重试/重发 + 帖子 CRUD  | ✅ 完成（2026-11-29） |
 | M3 多平台          | LinkedIn、Reddit + 按平台文案 override + 限制提示                                        | ⬜ 未开始             |
 | M4 媒体库          | 直传 R2 + 存储治理（用量/引用/批量清理）+ 带图发布                                       | ⬜ 未开始             |
 | M5 加固            | 日历视图 + 审计查询 + 限流 + 部署文档                                                    | ⬜ 未开始             |
@@ -16,10 +16,10 @@
 ## 设计决策记录（对应 01-design.md §14.1）
 
 - [x] D1 前端栈：Vue 3 + Element Plus + Pinia —— 2026-11-28 确认
-- [ ] D2 首批平台：X + LinkedIn + Reddit（建议项）
+- [x] D2 首批平台：X（M2 已落地）；LinkedIn、Reddit 顺延 M3，待排期确认
 - [x] D3 JWT 有效期 12h + 过期回 WK 重新进入，M1 不做自动续期 —— 2026-11-29 随 M1 落地确认
-- [ ] D4 按平台文案 override 放 M2（建议项）
-- [ ] D5 超时失败不自动重试，人工确认后重发（建议项）
+- [ ] D4 按平台文案 override 放 M2（建议项；实际顺延至 M3 多平台时再做——单平台下无 override 需求）
+- [x] D5 超时失败不自动重试，人工确认后重发 —— 2026-11-29 随 M2 落地并实测验证（TIMEOUT → failed + needs_review）
 - [ ] D6 项目名 postix 内部使用，开源/商用前再议名（提示项）
 - [x] D7 WK 侧改动（cross-token 端点 + 权限码 + Admin 入口）—— 2026-11-29 完成，提交在 WK develop 分支
 - [x] D8 ALLOWED_INDUSTRIES 机制实现但默认不用 —— 2026-11-29 随 M1 落地（industry-scope.ts 的 assertDeploymentAllowsIndustry）
@@ -63,3 +63,36 @@ WK dev（8787，admin/123456 登录 SUPER_ADMIN）→ `cross-token` 签发 Ed255
 2. D1 migration：`px_integrations` / `px_posts` / `px_post_targets` / `px_media` / `px_post_media_refs` / `px_audit_logs` 建表（01-design §5）
 3. provider 框架 + X OAuth（PKCE）绑定 + KV state + cron 发布状态机（01-design §6/§7）
 4. staging 部署时回填 WK 各环境 `POSTIX_URL` 与平台 redirect URI（01-design §11.3）
+
+## M2 完成记录（2026-11-29）
+
+### 交付内容
+
+- **migration 0001**（仓库根 `migrations/`，对齐 WK 布局）：`px_integrations` / `px_posts` / `px_post_targets` / `px_media` / `px_post_media_refs` / `px_audit_logs` 六表 + 索引
+- **crypto**：AES-GCM 令牌加密（`encryption.ts`，密文 base64(iv‖ct)，密钥 ENCRYPTION_KEY）；PKCE S256 助手（`pkce.ts`）
+- **provider 层**：抽象接口（`types.ts`，fetch 直调无 SDK）+ X 实现（`x.ts`：OAuth2 PKCE 授权/换 token/刷新/users.me/v2 发推，15s 超时，公共/机密客户端双兼容）+ 注册表（`registry.ts`）
+- **domain**：`integration-service`（绑定发起/KV state 一次性防重放/回调换绑幂等 upsert/手动刷新/解绑）、`post-service`（CRUD + 聚合状态回写 + 行业隔离校验 + 目标集成归属校验 + 按平台最严格字数限制）、`audit-service`
+- **routes**：`/api/v1/platforms`（凭证启用状态）、`/api/v1/integrations`（管理 + `callback/:platform` 回调**先于鉴权中间件注册**，靠 state 校验）、`/api/v1/posts`（CRUD/cancel/retry）
+- **cron publisher 状态机**：卡死回收（publishing>5min）→ 行业公平取件（分组轮转）→ 原子抢占（changes===1 防双发）→ 临期 token 预刷新 → 发布 → 失败分类（RETRYABLE 退避 1m/5m/30m/2h×4 次、AUTH 刷新重试一次、TIMEOUT 转人工 needs_review、PERMANENT 直败）→ 聚合回写 + 审计（publish.success/publish.fail/publish.retry_scheduled）
+- **SPA**：平台账号页（绑定/刷新/解绑/到期预警）、帖子列表（状态筛选分页）、编辑器（多目标选择/按平台字数/本地时区→UTC/立即发布）、详情页（target 状态/attempts/错误 tooltip/取消/重发/删除）、顶部导航
+- env 新增 secrets：`X_CLIENT_ID` / `X_CLIENT_SECRET` / `ENCRYPTION_KEY`（.dev.vars.example 已更新说明）
+
+### 端到端验证（本地真实链路，无真实 X 凭证）
+
+配置假 X 凭证 + 假令牌集成（正确 AES-GCM 加密入库）后：
+
+1. `GET /platforms` → x enabled=true ✓
+2. 创建 publishAt=过去的帖子 → scheduled + target pending ✓
+3. 手动触发 cron（`/cdn-cgi/local/scheduled`）→ 原子抢占 → 发布尝试（X API 网络超时）→ **TIMEOUT → failed + needs_review=1，不自动重试**（D5 策略实测）✓
+4. 人工重发 → pending / attempt=0 / post scheduled ✓
+5. 再触发 → 再次失败 + `publish.fail` 审计落库 ✓
+6. 行业隔离：未授权行业 token 访问同帖 → 404 ✓
+7. 审计齐全：post.create / post.retry / publish.fail ✓
+
+> 本地直连 X API 超时是预期现象（无代理出口）；生产部署在 Cloudflare 网络可直连。真实 X 绑定联调需 X 开发者后台建 App 并登记回调 `{POSTIX_PUBLIC_URL}/api/v1/integrations/callback/x`。
+
+### 已知边界（后续处理）
+
+- 帖子内容中文在 git bash curl 下出现 mojibake（shell 编码问题，非应用 bug；SPA 正常提交无此问题）
+- D4（按平台文案 override）顺延 M3——单平台场景无需求
+- 媒体发布（M4）后 X provider 的 publish 将扩展 media_ids 参数
